@@ -4,7 +4,7 @@ Windows 开发工作台。打开项目后，把当前任务、下一步、文件
 
 ## 第一次使用
 
-Dockyard 0.10.0 的本地发行文件按用途命名。升级前请先正常退出正在运行的旧版。Git 仓库只收录源码、图标、示例与文档，可按「开发与打包」构建。
+从 [GitHub Releases](https://github.com/WangJiyuanYo/Dockyard/releases/latest) 下载 Windows x64 版本。在 Assets 中选择以 `-setup.exe` 结尾的安装包，或直接运行另一个 `.exe`。升级前请先正常退出旧版，包括托盘中的实例。以下以 0.10.0 的本地发行目录为例。
 
 | 用途 | 文件 |
 | --- | --- |
@@ -100,6 +100,21 @@ SSH 只读检查使用内置 Rust 客户端，Windows 无需另装 SSH 工具。
 | `Ctrl ,` | 应用及项目设置 |
 
 拖动面板分界线调整尺寸，设置中可重置。窄窗口自动让出右侧空间。工具箱可同时打开多个标签，输入和结果仅在当前窗口内存中保留。
+
+## GitHub 自动构建与发布
+
+推送 `main` 的应用源码、依赖或构建配置变更会触发 [Windows 构建与发布](https://github.com/WangJiyuanYo/Dockyard/actions/workflows/windows.yml)。日常构建只生成临时文件。仅修改文档或流水线时，可以手动运行。
+
+1. 在仓库的 **Actions → Windows 构建与发布** 点击 **Run workflow**，选择 `main`。
+2. 只想试用时保持复选框未勾选。完成后进入本次运行，在页面底部 **Artifacts** 下载压缩包，保留 7 天。
+3. 要公开发布时，勾选「测试通过后公开发布到 GitHub Releases」，再点击 **Run workflow**。绿色通过后，打开 **Releases** 查看 `v版本号`、安装包、免安装版和 `SHA256SUMS.txt`。GitHub 也会提供对应提交的源代码归档。
+4. 如果任务标红，点开失败的步骤查看日志。临时网络问题可选择 **Re-run failed jobs**。若 `main` 已更新，从最新提交重新运行。已有版本标签会阻止重复发布。
+
+**准备下一个版本**时，在仓库根目录运行 `node scripts/release-version.mjs 0.10.1`，把示例换成新版本号。它只同步前端、Tauri、Cargo 及锁文件，不会提交或推送。运行 `node scripts/release-version.mjs` 可只检查版本。可选的更新说明放在 `.github/releases/0.10.1.md`。检查变更并提交到 `main` 后，按上述步骤发布。
+
+流水线从锁文件安装依赖，运行前端、Node MCP、Edge 界面、Rust 格式和 Release 测试，校验 Windows 产品版本、安装包完整性及 SHA-256。只有手动发布任务能写入仓库，使用 GitHub 本次运行的临时令牌，无需配置个人令牌。原生窗口专项仍按 `TESTING.md` 在本机执行。
+
+在下载目录运行 `Get-FileHash -Algorithm SHA256 .\Dockyard_0.10.0_x64-setup.exe`，与同一发布页的 `SHA256SUMS.txt` 对照。不同构建机产生的文件可能不同。当前程序没有代码签名。
 
 ## 开发与打包
 

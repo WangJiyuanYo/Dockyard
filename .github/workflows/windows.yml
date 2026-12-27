@@ -1,0 +1,153 @@
+name: Windows 构建与发布
+run-name: ${{ inputs.publish && '发布' || '构建' }} Dockyard · ${{ github.ref_name }}
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'examples/**'
+      - 'package*.json'
+      - '*.ts'
+      - 'tsconfig*.json'
+      - 'index.html'
+      - 'mark.svg'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 测试通过后公开发布到 GitHub Releases（仅 main）
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows x64 测试与打包
+    runs-on: windows-2025
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: 核对应用版本和发布分支
+        id: version
+        run: |
+          if ('${{ inputs.publish }}' -eq 'true' -and $env:GITHUB_REF -ne 'refs/heads/main') {
+            throw '正式发布请选择 main 分支'
+          }
+          $version = node scripts/release-version.mjs
+          if ($LASTEXITCODE -ne 0) { throw '版本检查失败' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          rustc --version
+      - name: 安装锁定的前端依赖
+        run: npm ci --registry=https://registry.npmjs.org --replace-registry-host=always --no-audit --no-fund
+      - name: 前端单元测试与 MCP 协议测试
+        run: npm test
+      - name: Edge 界面测试
+        run: npm run test:ui
+      - name: Rust 格式检查
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - name: 复用 Rust 依赖
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: src-tauri
+          cache-on-failure: true
+      - name: 构建 Tauri 正式版与 NSIS 安装包
+        run: npm run tauri -- build --ci --bundles nsis -- --locked
+      - name: Rust Release 测试
+        run: npm run test:rust
+      - name: 检查安装包并生成 SHA-256
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $name = "Dockyard_$env:VERSION"
+          $target = 'src-tauri/target/release'
+          $setup = "${name}_x64-setup.exe"
+          $files = @("$name.exe", $setup)
+          New-Item -ItemType Directory -Path output | Out-Null
+          Copy-Item -LiteralPath "$target/dockyard.exe" -Destination "output/$name.exe"
+          Copy-Item -LiteralPath "$target/bundle/nsis/$setup" -Destination "output/$setup"
+          7z t "output/$setup"
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS 安装包完整性检查失败' }
+          $checks = foreach ($file in $files) {
+            $path = "output/$file"
+            if ((Get-Item -LiteralPath $path).VersionInfo.ProductVersion -ne $env:VERSION) {
+              throw "$file 产品版本不一致"
+            }
+            $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $file"
+          }
+          $checks | Set-Content -LiteralPath output/SHA256SUMS.txt -Encoding ascii
+          $notes = ".github/releases/$env:VERSION.md"
+          if (Test-Path -LiteralPath $notes) { Copy-Item -LiteralPath $notes -Destination output/notes.md }
+          "### Dockyard $env:VERSION · Windows x64" >> $env:GITHUB_STEP_SUMMARY
+          $checks | ForEach-Object { "- $_" >> $env:GITHUB_STEP_SUMMARY }
+      - name: 保存本次构建文件
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Dockyard-${{ steps.version.outputs.version }}-windows-x64
+          path: output/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: 发布到 GitHub Releases
+    needs: windows
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ needs.windows.outputs.version }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: Dockyard-${{ needs.windows.outputs.version }}-windows-x64
+          path: output
+      - name: 复核文件并发布当前提交
+        working-directory: output
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.windows.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          portable="Dockyard_${VERSION}.exe"
+          setup="Dockyard_${VERSION}_x64-setup.exe"
+          sha256sum "$portable" "$setup" | diff -u <(tr -d '\r' < SHA256SUMS.txt) -
+          tag="v$VERSION"
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq '.sha')
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo '::error::main 已更新，请从最新提交重新运行发布'
+            exit 1
+          fi
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag")
+          if jq -e --arg ref "refs/tags/$tag" 'any(.[]; .ref == $ref)' <<< "$refs" >/dev/null; then
+            echo "::error::$tag 已存在，请更新版本号。不会覆盖已发布的文件"
+            exit 1
+          fi
+          {
+            echo "### Windows x64"
+            echo
+            echo "- 安装版 \`$setup\`"
+            echo "- 免安装版 \`$portable\`，双击即可启动"
+            echo "- 下载后可用 \`SHA256SUMS.txt\` 核对文件。程序未签名，运行需要 WebView2。"
+            echo
+            if [[ -f notes.md ]]; then cat notes.md; fi
+          } > release.md
+          gh release create "$tag" "$portable" "$setup" SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Dockyard $VERSION" --notes-file release.md
+          echo "[打开 Dockyard $VERSION 发布页]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$tag)" >> "$GITHUB_STEP_SUMMARY"
