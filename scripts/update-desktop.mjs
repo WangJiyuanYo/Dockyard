@@ -55,7 +55,7 @@ async function fixture(action, args = [], timeout = 25000) {
 
 async function launch() {
   const child = spawn(executable, [], {
-    cwd: repository, windowsHide: true, stdio: 'ignore',
+    cwd: repository, windowsHide: true, stdio: install ? 'inherit' : 'ignore',
     env: {
       ...process.env,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=0 --remote-debugging-address=127.0.0.1 --dockyard-update-qa=${marker}`,

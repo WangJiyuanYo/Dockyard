@@ -87,6 +87,11 @@ if (!$BrowserId) {
         Start-Sleep -Milliseconds $backoff
         $backoff = [Math]::Min($backoff * 2, 1000)
     } while ([DateTime]::UtcNow -lt $deadline)
+    if ($hostId) {
+        $process = Get-Process -Id $hostId -ErrorAction SilentlyContinue
+        $children = Get-CimInstance Win32_Process -Filter "ParentProcessId=$hostId"
+        [Console]::Error.WriteLine("QA session=$($process.SessionId), responding=$($process.Responding), children=$($children.Name -join ',')")
+    }
     throw "Timed out waiting for WebView2: host=$hostId, marked browsers=$($browsers.Count), listeners=$($listeners.Count)"
 }
 $application = Get-QaApplication
