@@ -81,4 +81,5 @@ code,pre,.mono { font:12px/1.6 var(--mono) }
 .dy-palette small { max-width:42% }
 .dy-palette>.row:last-child { padding:4px 10px; font-size:12px }
 [hidden] { display:none!important }
+:root[data-tray] * { transition:none!important; animation-play-state:paused!important }
 @media(prefers-reduced-motion:reduce) { * { transition:none!important; animation:none!important } }

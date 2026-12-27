@@ -1,7 +1,7 @@
 use tauri::{
     menu::MenuBuilder,
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager, WebviewWindow,
+    AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder,
 };
 
 const TRAY: &str = "dockyard-agents";
@@ -33,23 +33,38 @@ fn set_background_mode(window: &WebviewWindow, background: bool) {
     });
 }
 
-pub(crate) fn restore(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        if window.show().is_err() {
-            return;
-        }
-        #[cfg(windows)]
-        set_background_mode(&window, false);
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-        if let Some(tray) = app.tray_by_id(TRAY) {
-            let _ = tray.set_visible(false);
-        }
+pub(crate) fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?.build()
+}
+
+fn show_window(app: &AppHandle, window: WebviewWindow) {
+    if window.show().is_err() {
+        return;
+    }
+    #[cfg(windows)]
+    set_background_mode(&window, false);
+    let _ = window.unminimize();
+    let _ = window.set_focus();
+    let _ = app.emit("dockyard-tray", false);
+    if let Some(tray) = app.tray_by_id(TRAY) {
+        let _ = tray.set_visible(false);
     }
 }
 
-pub(crate) fn background(window: &WebviewWindow) -> Result<(), String> {
-    let app = window.app_handle();
+pub(crate) fn restore(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        show_window(app, window);
+    } else if app.tray_by_id(TRAY).is_some() {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Ok(window) = create_main(&app) {
+                show_window(&app, window);
+            }
+        });
+    }
+}
+
+pub(crate) fn show_icon(app: &AppHandle) -> Result<(), String> {
     if let Some(tray) = app.tray_by_id(TRAY) {
         tray.set_visible(true).map_err(|_| "无法显示托盘图标")?;
     } else {
@@ -68,9 +83,12 @@ pub(crate) fn background(window: &WebviewWindow) -> Result<(), String> {
             .on_menu_event(|app, event| match event.id.as_ref() {
                 "dockyard-show" => restore(app),
                 "dockyard-exit" => {
-                    restore(app);
                     if let Some(window) = app.get_webview_window("main") {
+                        show_window(app, window.clone());
                         let _ = window.close();
+                    } else {
+                        app.state::<crate::mcp::host::agents::Agents>().shutdown();
+                        app.exit(0);
                     }
                 }
                 _ => {}
@@ -90,7 +108,13 @@ pub(crate) fn background(window: &WebviewWindow) -> Result<(), String> {
             .build(app)
             .map_err(|_| "无法创建托盘图标，窗口将保持打开")?;
     }
+    Ok(())
+}
+
+pub(crate) fn background(window: &WebviewWindow) -> Result<(), String> {
+    show_icon(window.app_handle())?;
     window.hide().map_err(|_| "无法收起窗口")?;
+    let _ = window.app_handle().emit("dockyard-tray", true);
     #[cfg(windows)]
     set_background_mode(window, true);
     Ok(())

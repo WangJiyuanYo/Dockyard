@@ -27,7 +27,27 @@ impl Agents {
     }
 
     async fn registry(&self, window: &WebviewWindow) -> Outcome<MutexGuard<'_, Registry>> {
-        let app = main_window(window)?;
+        self.open_registry(main_window(window)?).await
+    }
+
+    pub(crate) async fn start_in_tray(&self, app: &AppHandle) -> Outcome<bool> {
+        let payload = zeroize::Zeroizing::new(
+            crate::storage::load_state(app.clone())
+                .await?
+                .ok_or("尚未添加项目")?,
+        );
+        self.directory.restore(&payload)?;
+        drop(payload);
+        let registry = self.open_registry(app).await?;
+        let mut running = false;
+        for item in registry.items.iter().filter(|item| item.saved.enabled) {
+            item.access()?;
+            running = true;
+        }
+        Ok(running)
+    }
+
+    async fn open_registry(&self, app: &AppHandle) -> Outcome<MutexGuard<'_, Registry>> {
         let registry = self
             .registry
             .get_or_try_init(|| async {

@@ -7,6 +7,8 @@ use tokio::{
 fn input(url: &str) -> SendRequest {
     SendRequest {
         id: "local-test".into(),
+        project_id: None,
+        profile_id: None,
         environment: Environment::Local,
         method: "GET".into(),
         url: url.into(),
@@ -16,7 +18,7 @@ fn input(url: &str) -> SendRequest {
     }
 }
 
-async fn local() -> (TcpListener, SendRequest) {
+pub(super) async fn local() -> (TcpListener, SendRequest) {
     let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let request = input(&format!(
         "http://{}/check?tag=a&tag=b",
@@ -55,13 +57,13 @@ async fn receive(server: &TcpListener) -> (TcpStream, String) {
     .expect("expected a loopback request")
 }
 
-async fn reply(server: TcpListener, bytes: &[u8]) -> String {
+pub(super) async fn reply(server: TcpListener, bytes: &[u8]) -> String {
     let (mut stream, request) = receive(&server).await;
     let _ = stream.write_all(bytes).await;
     request
 }
 
-async fn unexpected_dialog(_: String) -> bool {
+pub(super) async fn unexpected_dialog(_: String) -> bool {
     panic!("unexpected confirmation")
 }
 
@@ -73,7 +75,7 @@ async fn local_get_preserves_status_repeated_headers_and_text() {
     let response = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-Part: one\r\nX-Part: two\r\nSet-Cookie: session=hidden\r\nConnection: close\r\n\r\n{\"ok\":true}";
     let (received, result) = tokio::join!(
         reply(server, response),
-        state.run(request, unexpected_dialog)
+        state.run(request, None, unexpected_dialog)
     );
     assert!(received.starts_with("GET /check?tag=a&tag=b HTTP/1.1\r\n"));
     assert!(received.to_lowercase().contains("x-check: local\r\n"));
@@ -101,7 +103,7 @@ async fn redirect_is_returned_without_following_location() {
         b"HTTP/1.1 302 Found\r\nLocation: /next?token=hidden\r\nContent-Length: 0\r\n\r\n";
     let (_, result) = tokio::join!(
         reply(server, response),
-        state.run(request, unexpected_dialog)
+        state.run(request, None, unexpected_dialog)
     );
     let result = result.unwrap();
     assert_eq!(result.status, 302);
@@ -129,7 +131,7 @@ async fn post_requires_consent_and_keeps_error_response() {
         true
     };
     let response = b"HTTP/1.1 400 Bad Request\r\nContent-Length: 2\r\n\r\nx\xff";
-    let (received, result) = tokio::join!(reply(server, response), state.run(request, check));
+    let (received, result) = tokio::join!(reply(server, response), state.run(request, None, check));
     assert!(received.ends_with("\r\n\r\ntext to send"));
     let result = result.unwrap();
     assert_eq!(result.status, 400);
@@ -144,7 +146,7 @@ async fn declined_production_get_and_cancelled_dialog_never_connect() {
     request.environment = Environment::Production;
     let mut other = input(&request.url);
     let result = state
-        .run(request, |message| async move {
+        .run(request, None, |message| async move {
             assert!(message.contains("生产环境"));
             assert!(!message.contains("tag"));
             false
@@ -153,7 +155,7 @@ async fn declined_production_get_and_cancelled_dialog_never_connect() {
     assert_eq!(result.err(), Some("cancelled"));
     other.method = "DELETE".into();
     let result = state
-        .run(other, |_| async {
+        .run(other, None, |_| async {
             assert!(state.cancel("local-test"));
             true
         })
@@ -180,7 +182,7 @@ async fn cancellation_stops_stream_and_releases_only_that_id() {
         assert!(!state.cancel("local-test"));
         stream
     };
-    let (result, _stream) = tokio::join!(state.run(request, unexpected_dialog), interrupt);
+    let (result, _stream) = tokio::join!(state.run(request, None, unexpected_dialog), interrupt);
     assert_eq!(result.err(), Some("cancelled"));
     assert!(state.register("local-test").is_ok());
 }
@@ -199,7 +201,7 @@ async fn timeout_during_body_does_not_expose_request_details() {
             .unwrap();
         stream
     };
-    let (result, _stream) = tokio::join!(state.run(request, unexpected_dialog), stall);
+    let (result, _stream) = tokio::join!(state.run(request, None, unexpected_dialog), stall);
     assert_eq!(result.err(), Some("timeout"));
     assert!(state.active.lock().unwrap().is_empty());
 }
@@ -218,7 +220,7 @@ async fn rejects_large_declared_and_chunked_responses() {
         let (server, request) = local().await;
         let (_, result) = tokio::join!(
             reply(server, &response),
-            state.run(request, unexpected_dialog)
+            state.run(request, None, unexpected_dialog)
         );
         assert_eq!(result.err(), Some("responseLimit"));
     }

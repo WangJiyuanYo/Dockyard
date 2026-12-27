@@ -9,9 +9,12 @@ use std::{
     sync::Mutex,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tokio::{sync::oneshot, time::timeout};
+use uuid::Uuid;
+
+pub(crate) mod profiles;
 
 const MAX_URL: usize = 16 * 1024;
 const MAX_HEADERS: usize = 96;
@@ -20,7 +23,7 @@ const MAX_BODY: usize = 1024 * 1024;
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
 type Outcome<T> = Result<T, &'static str>;
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize, Serialize, PartialEq, Clone, Copy)]
 enum Environment {
     Local,
     Dev,
@@ -33,6 +36,8 @@ enum Environment {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SendRequest {
     id: String,
+    project_id: Option<Uuid>,
+    profile_id: Option<Uuid>,
     environment: Environment,
     method: String,
     url: String,
@@ -101,13 +106,27 @@ impl Requests {
     async fn run<F>(
         &self,
         input: SendRequest,
+        directory: Option<std::path::PathBuf>,
         confirm: impl FnOnce(String) -> F,
     ) -> Outcome<HttpResponse>
     where
         F: Future<Output = bool>,
     {
         let (_pending, mut cancelled) = self.register(&input.id)?;
-        let request = prepare(&input)?;
+        let mut request = prepare(&input)?;
+        let profile = if let Some(id) = input.profile_id {
+            let root = directory.ok_or("profileStorage")?;
+            let project = input.project_id.ok_or("profileScope")?;
+            let environment = input.environment;
+            let profile =
+                tokio::task::spawn_blocking(move || profiles::load(root, id, project, environment))
+                    .await
+                    .map_err(|_| "profileStorage")??;
+            profile.apply(&mut request)?;
+            Some(profile)
+        } else {
+            None
+        };
         if let Some(message) = confirmation(&request, &input.environment) {
             tokio::select! {
                 biased;
@@ -119,11 +138,15 @@ impl Requests {
                 }
             }
         }
-        tokio::select! {
+        let mut response = tokio::select! {
             biased;
             _ = cancelled => Err("cancelled"),
             result = execute(request) => result,
+        }?;
+        if let Some(profile) = profile {
+            profile.redact(&mut response);
         }
+        Ok(response)
     }
 }
 
@@ -180,10 +203,28 @@ fn prepare(input: &SendRequest) -> Outcome<Request> {
     let mut request = Request::new(method, address(&input.url)?);
     *request.timeout_mut() = Some(Duration::from_millis(input.timeout_ms));
     *request.body_mut() = input.body.clone().map(Into::into);
-    let mut bytes = 0;
-    for (key, value) in &input.headers {
+    append_headers(
+        &mut request,
+        input
+            .headers
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str())),
+    )?;
+    Ok(request)
+}
+
+fn append_headers<'a>(
+    request: &mut Request,
+    headers: impl Iterator<Item = (&'a str, &'a str)>,
+) -> Outcome<()> {
+    let mut bytes: usize = request
+        .headers()
+        .iter()
+        .map(|(key, value)| key.as_str().len() + value.as_bytes().len() + 4)
+        .sum();
+    for (key, value) in headers {
         bytes += key.len() + value.len() + 4;
-        if bytes > MAX_HEADER_BYTES {
+        if bytes > MAX_HEADER_BYTES || request.headers().len() >= MAX_HEADERS {
             return Err("headerLimit");
         }
         let name = HeaderName::from_bytes(key.as_bytes()).map_err(|_| "invalidHeader")?;
@@ -208,7 +249,7 @@ fn prepare(input: &SendRequest) -> Outcome<Request> {
         header.set_sensitive(true);
         request.headers_mut().insert(name, header);
     }
-    Ok(request)
+    Ok(())
 }
 
 fn confirmation(request: &Request, environment: &Environment) -> Option<String> {
@@ -238,6 +279,36 @@ fn transport_error(error: reqwest::Error) -> &'static str {
     if error.is_timeout() {
         "timeout"
     } else if error.is_connect() {
+        use std::error::Error;
+        let mut source = error.source();
+        while let Some(cause) = source {
+            let message = cause.to_string().to_ascii_lowercase();
+            if [
+                "certificate",
+                "tls",
+                "ssl",
+                "证书",
+                "0x800b01",
+                "0x80090325",
+            ]
+            .iter()
+            .any(|fragment| message.contains(fragment))
+            {
+                return "tls";
+            }
+            if [
+                "dns error",
+                "failed to lookup address",
+                "os error 11001",
+                "不知道这样的主机",
+            ]
+            .iter()
+            .any(|fragment| message.contains(fragment))
+            {
+                return "dns";
+            }
+            source = cause.source();
+        }
         "connect"
     } else if error.is_body() || error.is_decode() {
         "read"
@@ -327,8 +398,16 @@ pub async fn http_send(
     state: State<'_, Requests>,
     request: SendRequest,
 ) -> Result<HttpResponse, &'static str> {
+    let directory = request
+        .profile_id
+        .map(|_| {
+            app.path()
+                .app_local_data_dir()
+                .map_err(|_| "profileStorage")
+        })
+        .transpose()?;
     state
-        .run(request, |message| async move {
+        .run(request, directory, |message| async move {
             let (sender, receiver) = oneshot::channel();
             app.dialog()
                 .message(message)

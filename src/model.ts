@@ -1,6 +1,6 @@
 import { emptyRunner, runHistory, type RunnerData } from './runner/model'
 import { emptyMcp, mcpHistory, type McpData } from './mcp/model'
-import type { SavedRequest } from './http/model'
+import type { HttpProfile, SavedRequest } from './http/model'
 import type { SavedKube } from './kube/model'
 import type { SavedSsh } from './ssh/model'
 import type { ServicePlan } from './services/model'
@@ -25,6 +25,7 @@ export type Project = {
   visited: number; stack: string[]; env: Environment; variables: Partial<Record<Environment, Record<string, string>>>
   idea: string; ide: 'idea' | 'code'; description: string; work: Work; snapshots: Snapshot[]; resources: Resource[]; snippets?: Snippet[]
   requests?: SavedRequest[]; servicePlans?: ServicePlan[]
+  httpProfiles?: Partial<Record<Environment, HttpProfile>>
   kube?: Partial<Record<Environment, SavedKube>>
   ssh?: Partial<Record<Environment, SavedSsh>>
 }

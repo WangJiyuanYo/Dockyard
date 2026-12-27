@@ -16,6 +16,30 @@ fn config(id: Uuid, port: u16) -> Value {
     json!({"id":null,"name":"Local","port":port,"projectIds":[id],"ports":false,"enabled":true})
 }
 
+#[test]
+fn tray_reads_only_project_metadata_and_honors_path_grants() {
+    let root = tempfile::tempdir().unwrap();
+    let (directory, saved) = setup(root.path(), 18643);
+    let grant = saved.projects[0].clone();
+    let access = Access::new(saved.projects.clone(), directory.clone());
+    let mut data = json!({
+        "version":1, "current":grant.id,
+        "projects":[{"id":grant.id,"name":"Dockyard","path":grant.path,"env":"Test",
+            "stack":["Rust"],"variables":{"Test":{"PRIVATE":"fixture"}},"httpProfiles":{},
+            "work":{"task":"private task"}}]
+    });
+    directory.restore(&data.to_string()).unwrap();
+    assert_eq!(access.current().unwrap(), grant.id);
+    let visible = access.list().unwrap().structured_content.unwrap();
+    assert_eq!(visible["projects"][0]["name"], "Dockyard");
+    assert!(!visible.to_string().contains("private"));
+    data["projects"][0]["path"] = json!("another");
+    directory.restore(&data.to_string()).unwrap();
+    assert!(access.current().is_err());
+    data["version"] = json!(2);
+    assert!(directory.restore(&data.to_string()).is_err());
+}
+
 fn setup(path: &Path, port: u16) -> (Directory, Saved) {
     let id = Uuid::new_v4();
     let directory = Directory::default();

@@ -1,10 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
 import { CodeXml, Columns2, Rows3 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { Project } from './model'
 import { launch } from './store'
 import { compareLines } from './toolbox/lines'
 import { Modal } from './ui'
+import { useDocumentVisible } from './visibility'
 import './GitDiff.css'
 
 type Preview = { kind: 'text'; before: string; after: string } | { kind: 'binary' | 'empty' } | { kind: 'error'; message: string }
@@ -63,7 +64,7 @@ function compare(preview?: Preview) {
   return diff.added || diff.removed ? diff : '没有文本差异，可能仅换行格式不同'
 }
 
-function Content({ path, file, group, changes, split }: {
+const Content = memo(function Content({ path, file, group, changes, split }: {
   path: string; file: string; group: Group; changes: string[]; split: boolean
 }) {
   const [preview, setPreview] = useState<Preview>()
@@ -94,9 +95,10 @@ function Content({ path, file, group, changes, split }: {
       </div>) : diff.rows.map((line, index) => <Cell key={index} line={line} />)}
     </div>
   </>
-}
+})
 
 export function GitDiff({ project, changes }: { project: Project; changes: string[] }) {
+  const visible = useDocumentVisible()
   const [selection, select] = useState<{ file: string; group: Group }>()
   const [split, setSplit] = useState(true)
   const files = useMemo(() => ({
@@ -135,7 +137,7 @@ export function GitDiff({ project, changes }: { project: Project; changes: strin
           <button className="ml-auto" data-testid="git-diff-split" aria-pressed={split} onClick={() => setSplit(true)}><Columns2 size={14} />并排</button>
           <button data-testid="git-diff-inline" aria-pressed={!split} onClick={() => setSplit(false)}><Rows3 size={14} />行内</button>
         </div>
-        {available ? <Content key={`${group}/${file}`} path={project.path} file={file} group={group} changes={changes} split={split} />
+        {available ? visible && <Content key={`${group}/${file}`} path={project.path} file={file} group={group} changes={changes} split={split} />
           : <div className="dy-empty grow" role="status">此文件已不在当前变更列表中</div>}
       </div>
     </Modal>}

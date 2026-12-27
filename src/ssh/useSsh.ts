@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo } from 'react'
 import { useStore } from 'zustand'
 import type { Project } from '../model'
+import { documentVisible, onVisibilityChange } from '../visibility'
 import { createWorkspace } from './workspace'
 
 export function useSsh(project: Project | undefined, active: boolean) {
@@ -9,6 +10,9 @@ export function useSsh(project: Project | undefined, active: boolean) {
   const session = useStore(workspace.session.store)
   useLayoutEffect(() => () => { void workspace.dispose() }, [workspace])
   useLayoutEffect(() => workspace.activate(active), [workspace, active])
+  useLayoutEffect(() => onVisibilityChange(() => {
+    if (documentVisible()) void workspace.session.status()
+  }), [workspace])
 
   return {
     ...settings, ...workspace.actions, session,

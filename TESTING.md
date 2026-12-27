@@ -8,7 +8,7 @@
 npm run test:all
 ```
 
-该命令依次运行前端与 Node、Rust、Edge、QA 构建、常规桌面回归以及常驻 Agent 专项，失败时停止。Kubernetes 版本、多集群操作和 SSH 专项可按下表单独运行。单独复测桌面操作时，产品源码变动后应先重建 QA 程序。不要同时运行多个 QA 实例。
+该命令依次运行前端与 Node、Rust、Edge、QA 构建、常规桌面回归、常驻 Agent 和 HTTP 专项，失败时停止。Kubernetes 版本、多集群操作和 SSH 专项可按下表单独运行。单独复测桌面操作时，产品源码变动后应先重建 QA 程序。不要同时运行多个 QA 实例。
 
 | 命令 | 范围 |
 | --- | --- |
@@ -26,6 +26,7 @@ npm run test:all
 | `npm run test:ssh` | 复用 QA 构建，运行 UI26–UI29 和 WebView 错误检查。使用本机临时 SSH 服务和临时身份，独立于 `test:all` |
 | `npm run test:ssh -- --credentials` | 单独运行 UI29 及 WebView 错误检查，验证真实进程重启后的凭据复用和删除 |
 | `npm run test:agents` | 复用 QA 构建，单独运行 UI30。验证两个常驻 Agent、托盘、项目切换及跨进程授权 |
+| `npm run test:http` | UI31–UI33。两个独立回环 HTTP 服务、跨进程复用与轮换、同名头覆盖、跨源禁用、401 诊断、JWT 和 JSON 路径。结果写入 `qa-output/desktop-http.json` |
 
 ## 隔离与报告
 
@@ -42,7 +43,7 @@ npm run test:all
 - `qa-output/desktop-results.json` 记录最近一次桌面运行的状态、各组耗时、两次首次绘制和项目切换耗时。失败时查看终端堆栈及 `failure.png`（窗口仍可截图时）。如果 `test:all` 在桌面阶段前停止，旧的桌面报告不会更新，需核对 `started`。
 - `build:qa` 会复用 Cargo 输出目录。发布前执行 `npm run tauri -- build --ci --bundles nsis` 恢复正式应用标识。测试结果与未覆盖范围见 `VERIFICATION.md`。
 
-## 0.9 常驻 Agent 专项
+## 常驻 Agent 专项
 
 ```powershell
 npm run build:qa
@@ -52,7 +53,19 @@ npm run test:desktop -- --dialogs --connections
 
 UI30 重置隔离的测试工作区，导入两个真实目录。原生对话框驱动核对 QA 可执行文件、父进程、随机名称和本机端口。客户端以 HTTP 调用 `initialize`、`tools/list` 和 `tools/call`。脚本在页面内存中截获配置，令牌不会进入系统剪贴板或报告。重启后验证固定授权和关闭自启的效果，轮换后旧令牌应返回 401。报告见 `qa-output/desktop-agents.json`，截图见 `qa-output/agents*.png`。
 
-需要测量常驻运行开销时，在 PowerShell 中设置 `$env:DOCKYARD_MEASURE = '1'` 后运行 `npm run test:agents`。结束后执行 `Remove-Item Env:DOCKYARD_MEASURE`。`metrics.trayIdle` 记录两个 Agent 同时监听、窗口处于托盘且连接着 WebView2 调试器时的 10 秒进程树样本。`metrics.agentIdle` 另起一个无调试连接的进程，停留在首页，采样前后均通过两个 Agent 查询端口并核对 PID。只测普通启动可运行 `node scripts/measure.mjs`。
+在名称为 `Dockyard`、具有 Git 提交的源码目录中，可用独立 Node 客户端进行 MCP 探测。请先构建 QA 并关闭其他测试实例。测试会重置专用 QA 工作区。
+
+```powershell
+$env:DOCKYARD_MEASURE = '1'
+$env:DOCKYARD_PROBE = '1'
+try { npm run test:agents } finally {
+  Remove-Item Env:DOCKYARD_MEASURE, Env:DOCKYARD_PROBE
+}
+```
+
+`scripts/agent-probe.mjs` 在独立进程中通过 stdin 接收临时端点和凭据，使用 Node HTTP 完成 MCP 握手、按输入模式发现参数和工具调用。验证授权项目、当前提交、进程归属、跨项目拒绝和无凭据 401。输出只含白名单字段，禁止把令牌加到命令行或报告。`qa-output/desktop-agents.json` 的 `metrics.agentProbe` 与 `git rev-parse HEAD` 对照。
+
+`metrics.trayIdle` 是连着调试器、已有窗口收起后的样本。`metrics.agentIdle` 与 `metrics.trayOnlyIdle` 分别是无调试器启动首页、带 `--tray` 启动且尚未打开窗口的样本。测量时均运行两个端点，采样前后查 PID。后者还要求 WebView2 子进程数为零，并验证再次启动恢复同一 PID 的窗口，原凭据和监听仍有效。设置 `DOCKYARD_MEASURE` 时各采样 10 秒，未设置时只做轻量模式的 2 秒冒烟检查。单独测首页可运行 `node scripts/measure.mjs`。
 
 UI23 同时检查常驻 Agent 临时接入回环 `echo` 工具，逐次确认后真实转发。临时端口权限不能随接入传播，解除接入和停止共享都要立即撤销上游工具，常驻项目查询应继续可用。Rust 专项另测端口冲突、密文损坏、目录身份变化和 Kubernetes 路由撤销。
 
@@ -188,6 +201,9 @@ npm run test:versions
 | UI28 | 选择「粘贴私钥」，使用加密及无口令的 OpenSSH、PEM 私钥登录并断开 | 主机签名验证和清单读取成功。私钥、口令未进入配置，切换目标或提交后输入清空并重新遮挡 |
 | UI29 | 保存密码、私钥文件口令和粘贴的加密私钥，重启后登录，替换密码，忘记并再次启动 | 无需回填明文。更新失败保留旧凭据，更新成功后新密码可用。忘记后再次登录需重新输入 |
 | UI30 | 创建两个 Agent，切换项目，收起到托盘，重新打开、停止、重启、编辑、轮换和删除 | 各自仅能读取授权数据，原令牌在轮换后失效，删除后释放端口，深浅色及窄窗口布局可用 |
+| UI31 | 启动两个不同端口的本机 HTTP 服务，为 Local 与 Dev 分别存储随机凭据。保存相对路径、复制、筛选结果并触发 401 | 每个服务收到自己的 Header 和 Token，筛选不重发，失败展示业务错误和追踪 ID，保存后的配置不回显机密 |
+| UI32 | 重启应用，直接复用两套配置。覆盖同名头、关闭继承、跨端口发送，轮换后忘记 Token | 重启后可用，目标站点接收正确凭据。关闭继承或跨源时不带公共头和 Token，忘记令牌不会删除自定义头，其他环境不受影响 |
+| UI33 | 从命令面板进入 JWT，检查到期后清空，切到 JSON 路径提取，筛选 `$.items[*].id` | 原始令牌不写入工作区，结果命中两项，`9007199254740993` 原样保留 |
 
 编号用于稳定引用。UI21 最先执行，UI12–14 和 UI17–20 在首次关闭前执行，UI15 复用 UI11 的临时仓库，UI11 的耗时包含 UI15。UI16 最后执行。`scripts/development.mjs` 创建随机本机回环 HTTP 服务并在完成或失败后关闭。截图包括 `qa-output/ports-external-light.png`、`qa-output/ports-terminated.png`、`qa-output/ports-compact.png`、`qa-output/http.png`、`qa-output/service-plan.png` 和 `qa-output/git-diff.png`。
 

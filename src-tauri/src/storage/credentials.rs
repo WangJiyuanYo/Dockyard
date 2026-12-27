@@ -8,12 +8,27 @@ use std::{
 };
 use uuid::Uuid;
 
-const FAILED: &str = "无法保存加密的 SSH 凭据，请重试";
+const FAILED: &str = "无法保存加密凭据，请重试";
 const MISSING: &str = "无法读取已保存的 SSH 凭据，请重新输入或忘记凭据";
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Kind {
+    Ssh,
+    Http,
+}
+
+impl Kind {
+    fn table(self) -> &'static str {
+        match self {
+            Self::Ssh => "ssh_credentials",
+            Self::Http => "http_profiles",
+        }
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Vault {
-    pending: Mutex<HashMap<Uuid, Vec<u8>>>,
+    pending: Mutex<HashMap<(Kind, Uuid), Vec<u8>>>,
 }
 
 #[derive(Deserialize)]
@@ -28,6 +43,13 @@ struct Workspace {
 struct Project {
     #[serde(default)]
     ssh: HashMap<String, Profiles>,
+    #[serde(default, rename = "httpProfiles")]
+    http: HashMap<String, HttpProfile>,
+}
+
+#[derive(Deserialize)]
+struct HttpProfile {
+    id: Uuid,
 }
 
 #[derive(Deserialize)]
@@ -41,54 +63,71 @@ struct Profile {
     credential_id: Option<Uuid>,
 }
 
-fn references(payload: &str) -> Result<HashSet<Uuid>, String> {
-    if !payload.contains("\"credentialId\"") {
+fn references(payload: &str) -> Result<HashSet<(Kind, Uuid)>, String> {
+    if !payload.contains("\"credentialId\"") && !payload.contains("\"httpProfiles\"") {
         return Ok(HashSet::new());
     }
     let workspace: Workspace = serde_json::from_str(payload).map_err(|_| FAILED)?;
-    Ok(workspace
+    let http = workspace
         .projects
-        .into_iter()
-        .flat_map(|project| project.ssh.into_values())
-        .chain(workspace.standalone)
-        .flat_map(|group| group.servers)
+        .iter()
+        .flat_map(|project| project.http.values())
+        .map(|profile| (Kind::Http, profile.id));
+    let ssh = workspace
+        .projects
+        .iter()
+        .flat_map(|project| project.ssh.values())
+        .chain(workspace.standalone.as_ref())
+        .flat_map(|group| &group.servers)
         .filter_map(|server| server.credential_id)
-        .collect())
+        .map(|id| (Kind::Ssh, id));
+    Ok(http.chain(ssh).collect())
 }
 
 impl Vault {
     pub(crate) fn stage(&self, id: Uuid, encrypted: Vec<u8>) -> Result<(), String> {
+        self.insert(Kind::Ssh, id, encrypted)
+    }
+
+    pub(crate) fn stage_http(&self, id: Uuid, encrypted: Vec<u8>) -> Result<(), String> {
+        self.insert(Kind::Http, id, encrypted)
+    }
+
+    fn insert(&self, kind: Kind, id: Uuid, encrypted: Vec<u8>) -> Result<(), String> {
         let mut pending = self.pending.lock().map_err(|_| FAILED)?;
         if pending.len() >= 16 {
             return Err(FAILED.into());
         }
-        pending.insert(id, encrypted);
+        pending.insert((kind, id), encrypted);
         Ok(())
     }
 
     pub(super) fn commit(&self, transaction: Transaction<'_>, payload: &str) -> Result<(), String> {
         let keep = references(payload)?;
         let mut pending = self.pending.lock().map_err(|_| FAILED)?;
-        let stored = transaction
-            .prepare("SELECT id FROM ssh_credentials")
-            .and_then(|mut query| {
-                query
-                    .query_map([], |row| row.get::<_, String>(0))?
-                    .collect::<Result<Vec<_>, _>>()
-            })
-            .map_err(|_| FAILED)?;
-        for id in stored {
-            if !Uuid::try_parse(&id).is_ok_and(|value| keep.contains(&value)) {
-                transaction
-                    .execute("DELETE FROM ssh_credentials WHERE id=?1", [id])
-                    .map_err(|_| FAILED)?;
+        for kind in [Kind::Ssh, Kind::Http] {
+            let table = kind.table();
+            let stored = transaction
+                .prepare(&format!("SELECT id FROM {table}"))
+                .and_then(|mut query| {
+                    query
+                        .query_map([], |row| row.get::<_, String>(0))?
+                        .collect::<Result<Vec<_>, _>>()
+                })
+                .map_err(|_| FAILED)?;
+            for id in stored {
+                if !Uuid::try_parse(&id).is_ok_and(|value| keep.contains(&(kind, value))) {
+                    transaction
+                        .execute(&format!("DELETE FROM {table} WHERE id=?1"), [id])
+                        .map_err(|_| FAILED)?;
+                }
             }
         }
-        for id in &keep {
-            if let Some(encrypted) = pending.get(id) {
+        for &(kind, id) in &keep {
+            if let Some(encrypted) = pending.get(&(kind, id)) {
                 transaction
                     .execute(
-                        "INSERT INTO ssh_credentials(id,payload) VALUES (?1,?2)",
+                        &format!("INSERT INTO {}(id,payload) VALUES (?1,?2)", kind.table()),
                         params![id.to_string(), encrypted],
                     )
                     .map_err(|_| FAILED)?;
@@ -109,6 +148,17 @@ pub(crate) fn read_credential(directory: PathBuf, id: Uuid) -> Result<Vec<u8>, S
             |row| row.get(0),
         )
         .map_err(|_| MISSING.into())
+}
+
+pub(crate) fn read_http_profile(directory: PathBuf, id: Uuid) -> Result<Vec<u8>, &'static str> {
+    open(directory)
+        .map_err(|_| "profileStorage")?
+        .query_row(
+            "SELECT payload FROM http_profiles WHERE id=?1 AND length(payload) <= 1048576",
+            [id.to_string()],
+            |row| row.get(0),
+        )
+        .map_err(|_| "profileMissing")
 }
 
 #[cfg(all(test, windows))]

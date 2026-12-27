@@ -1,20 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import {
   Activity, Braces, ChevronLeft, CopyPlus, FolderOpen, History, ListFilter, Pencil, Play,
   Plus, RotateCw, Save, Search, Square, Star, Terminal, Trash2,
 } from 'lucide-react'
 import { confirmAction, notify, pickPath } from '../bridge'
+import { useDocumentVisible } from '../visibility'
 import {
-  appendRun, duration, inspectTemplate, prepare, protectHistory, reconcile, sensitive, statusText, visibleScripts,
-  type Context, type Run, type RunnerData, type Script, type Task,
+  appendRun, duration, inspectTemplate, prepare, protectHistory, sensitive, statusText, visibleScripts,
+  type Context, type Run, type Script, type Task,
 } from './model'
 import { clock, fail, Output, VirtualList } from './output'
+import { watchTasks, type TaskSource } from './tasks'
 import './runner.css'
 
-type Props = {
-  data: RunnerData
-  update: (transform: (old: RunnerData) => RunnerData) => void
+type Props = TaskSource & {
   context: Context
   openRequest: { id: string, seq: number } | null
   active: boolean
@@ -30,45 +30,30 @@ const fromHistory = (run: Run, projectId: string): Script => ({
   ...blank(projectId), name: run.name, command: run.command, cwd: run.cwd, shell: run.shell,
 })
 
-function useTasks({ data, update, active }: Props) {
+function useTasks({ data, update, active }: Props, visible: boolean) {
   const [tasks, setTasks] = useState<Task[]>([])
   const [fault, setFault] = useState('')
   const [time, setTime] = useState(Date.now)
   const current = useRef({ data, update })
   current.current = { data, update }
   const running = data.history.some(run => run.status === 'running')
+  const mode = !visible ? 'hidden' : active ? 'open' : 'collapsed'
+  const latestId = data.history[0]?.id
   useEffect(() => {
     if (!isTauri()) return
-    let disposed = false
-    let timer = 0
-    async function refresh() {
-      const observed = new Set(current.current.data.history.filter(row => row.status === 'running').map(row => row.id))
-      try {
-        const items = await invoke<Task[]>('runner_list')
-        if (disposed) return
-        const now = Date.now()
-        setFault('')
-        setTasks(previous => JSON.stringify(previous) === JSON.stringify(items) ? previous : items)
-        if (active && items.some(item => item.status === 'running')) setTime(now)
-        const { data: latest, update: change } = current.current
-        if (observed.size && reconcile(latest, items, observed) !== latest) {
-          change(old => reconcile(old, items, observed))
-        }
-      } catch (error) {
-        if (!disposed) setFault(`无法同步任务 · ${String(error)}`)
-      }
-      if (!disposed && (active || running)) timer = window.setTimeout(refresh, active && running ? 600 : 1500)
-    }
-    void refresh()
-    return () => { disposed = true; window.clearTimeout(timer) }
-  }, [active, running])
+    return watchTasks({
+      mode, current: () => current.current, report: setFault,
+      show: items => { setTasks(items); setTime(Date.now()) },
+    })
+  }, [mode, running, latestId])
   return { tasks, fault, time }
 }
 
-export default function Runner(props: Props) {
-  const runtime = useTasks(props)
-  return <Panel key={props.context.projectId} {...props} {...runtime} />
-}
+export default memo(function Runner(props: Props) {
+  const visible = useDocumentVisible()
+  const runtime = useTasks(props, visible)
+  return <Panel key={props.context.projectId} {...props} {...runtime} active={props.active && visible} />
+})
 
 function Panel({ data, update, context, openRequest, active, tasks, fault, time }: Props & ReturnType<typeof useTasks>) {
   const { projectId, env } = context
@@ -103,9 +88,11 @@ function Panel({ data, update, context, openRequest, active, tasks, fault, time 
     }))),
   ], [data.scripts, context.scripts, context.suggestions, projectId])
   const saved = data.scripts.some(script => script.id === draft.id)
-  const matching = (text: string) => text.toLowerCase().includes(query.trim().toLowerCase())
-  const filtered = scripts.filter(script => (!onlyFavorites || script.favorite) && (!group || script.group === group) &&
-    matching(`${script.name} ${script.group} ${script.command}`))
+  const scriptMode = tab === 'scripts'
+  const search = query.trim().toLowerCase()
+  const filtered = active && scriptMode ? scripts.filter(script =>
+    (!onlyFavorites || script.favorite) && (!group || script.group === group) &&
+    (!search || `${script.name} ${script.group} ${script.command}`.toLowerCase().includes(search))) : []
   const safeHistory = useMemo(() => data.history.map(run =>
     protectHistory(run, run.projectId === projectId && run.environment === env ? context.vars : {})),
   [data.history, context.vars, projectId, env])
@@ -121,8 +108,9 @@ function Panel({ data, update, context, openRequest, active, tasks, fault, time 
   }, [tasks, safeHistory])
   const live = sessions.filter(run => run.status === 'running')
   const history = sessions.filter(run => showAll || run.projectId === projectId)
-  const runs = (tab === 'tasks' ? live : history).filter(run =>
-    (tab !== 'history' || !filter || run.status === filter) && matching(`${run.name} ${run.command} ${run.cwd} ${run.environment}`))
+  const runs = active && !scriptMode ? (tab === 'tasks' ? live : history).filter(run =>
+    (tab !== 'history' || !filter || run.status === filter) &&
+    (!search || `${run.name} ${run.command} ${run.cwd} ${run.environment}`.toLowerCase().includes(search))) : []
   const session = sessions.find(run => run.id === selected)
   const production = env === 'Production'
   const unsafeDraft = sensitive(draft.command, context.vars, true) ||
@@ -242,7 +230,6 @@ function Panel({ data, update, context, openRequest, active, tasks, fault, time 
     update(old => ({ ...old, history: old.history.filter(run => !removed.has(run.id)) }))
     if (removed.has(selected)) setSelected('')
   }
-  const scriptMode = tab === 'scripts'
   return <div className="dy-runner">
     <aside className="dy-run-left">
       <nav className="dy-run-bar" aria-label="运行中心">

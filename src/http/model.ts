@@ -3,6 +3,12 @@ import type { Project } from '../model'
 export const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const
 export type Method = typeof methods[number]
 export type Pair = { name: string; value: string; enabled: boolean }
+export type HttpProfile = {
+  id: string
+  baseUrl: string
+  headers: { name: string; enabled: boolean }[]
+  hasToken: boolean
+}
 export type SavedRequest = {
   id: string
   name: string
@@ -13,6 +19,7 @@ export type SavedRequest = {
   bodyType: 'none' | 'text' | 'json'
   body: string
   timeoutMs: number
+  inheritProfile?: boolean
 }
 
 export type HttpResponse = {
@@ -25,13 +32,15 @@ export type HttpResponse = {
   lossy: boolean
 }
 
-type Context = Pick<Project, 'id' | 'name' | 'env' | 'variables'>
+type Context = Pick<Project, 'id' | 'name' | 'env' | 'variables' | 'httpProfiles'>
 const tokens = /\$\{([^{}]*)\}|\{\{([^{}]*)\}\}/g
 const encoder = new TextEncoder()
 const urlLimit = 16 * 1024
 const headerLimit = 64 * 1024
 const bodyLimit = 1024 * 1024
-const urlError = '请输入完整的 HTTP 或 HTTPS 地址，移除用户信息、空白、反斜杠和片段。'
+const credentialScanLimit = 192
+const urlError = '请输入 HTTP(S) 地址或以单个 / 开头的路径，移除用户信息、空白、反斜杠和片段。'
+const baseError = 'Base URL 需为完整的 HTTP(S) 地址，可含路径前缀，不能含查询、凭证、变量或片段。'
 const variableError = '变量不存在或格式不正确，请检查当前环境和模板。'
 const secretError = '检测到明文凭证。请改用 ${env.TOKEN} 等环境变量再保存，或仅发送本次请求。'
 const reserved = /^(?:host|connection|content-length|transfer-encoding|upgrade|keep-alive|te|trailer|expect)$|^proxy-/i
@@ -46,11 +55,18 @@ export function newRequest(id: string, url = ''): SavedRequest {
   return { id, name: '', method: 'GET', url, query: [], headers: [], body: '', bodyType: 'none', timeoutMs: 15_000 }
 }
 
+export function duplicateRequest(draft: SavedRequest, id: string): SavedRequest {
+  return {
+    ...draft, id, name: draft.name.trim() ? `${draft.name.trim().slice(0, 95)}（副本）` : '',
+    query: draft.query.map(pair => ({ ...pair })), headers: draft.headers.map(pair => ({ ...pair })),
+  }
+}
+
 export function containsCredential(name: string, value: string) {
   return !!value.trim() && sensitive.test(name) && !reference.test(value.trim())
 }
 
-function secretAssignment(text: string) {
+export function secretAssignment(text: string) {
   if (/(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-)[\w-]{8,}|eyJ[\w-]+\.[\w-]+\.|-----BEGIN [^-\n]*PRIVATE KEY|:\/\/[^/\s?#]+@/i.test(text)) return true
   const masked = text.replace(/\$\{\s*env[.:][A-Za-z_]\w*\s*\}|\{\{\s*env[.:][A-Za-z_]\w*\s*\}\}/g, '\0')
   if (/\b(?:bearer|basic)\s+(?!\s|\0(?:[\s"',;&}]|$))\S/i.test(masked)) return true
@@ -66,11 +82,34 @@ function hasKnownSecret(text: string, project: Context) {
       sensitive.test(key) && value.length >= 4 && text.includes(value)))
 }
 
-export function protectResponse(text: string, project: Context, headers: [string, string][]) {
-  return secretAssignment(text) || hasKnownSecret(text, project) || headers.some(([name, value]) => {
+export function protectResponse(text: string, project: Context, fields: [string, string][]) {
+  const containsSecret = (plain: string) => secretAssignment(plain) || hasKnownSecret(plain, project) || fields.some(([name, value]) => {
     const secret = value.replace(/^(?:basic|bearer|token)\s+/i, '')
-    return sensitive.test(name) && !!secret && text.includes(secret)
+    return sensitive.test(name) && !!secret && plain.includes(secret)
   })
+  return containsSecret(text) || (text.includes('\\u') &&
+    containsSecret(text.replace(/\\u([\da-f]{4})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))))
+}
+
+export function displayResponse(response: HttpResponse, project: Context, request: ReturnType<typeof prepareRequest>) {
+  const fields: [string, string][] = []
+  const collect = (name: string, value: unknown) => {
+    if (fields.length <= credentialScanLimit && typeof value === 'string' && value && sensitive.test(name)) fields.push([name, value])
+    return value
+  }
+  for (const [name, value] of request.headers) collect(name, value)
+  for (const [name, value] of new URL(request.url).searchParams) collect(name, value)
+  if (request.body) {
+    if (/^\s*(?:\[|\{)/.test(request.body)) {
+      try { JSON.parse(request.body, collect) } catch {}
+    } else if (request.body.includes('=')) {
+      for (const [name, value] of new URLSearchParams(request.body)) collect(name, value)
+    }
+  }
+  const protect = (text: string) => fields.length > credentialScanLimit || protectResponse(text, project, fields)
+  const headers = response.headers.map(([name, value]): [string, string] =>
+    [name, sensitive.test(name) || protect(value) ? '••••••' : value])
+  return { ...response, headers, concealed: protect(response.body) }
 }
 
 function validateFields(draft: SavedRequest) {
@@ -96,6 +135,38 @@ function validateUrl(raw: string) {
   let url: URL
   try { url = new URL(raw) } catch { throw new RequestError(urlError) }
   if (url.username || url.password || url.href.length > urlLimit) throw new RequestError(urlError)
+  return url
+}
+
+function profileBase(raw: string) {
+  if (raw.length > urlLimit || /[?{}]/.test(raw) || secretAssignment(raw)) throw new RequestError(baseError)
+  try { return validateUrl(raw) } catch { throw new RequestError(baseError) }
+}
+
+export function baseOrigin(raw: string) {
+  try { return profileBase(raw).origin } catch { return '' }
+}
+
+function target(raw: string, profile?: HttpProfile) {
+  const relative = raw.startsWith('/')
+  if (raw.startsWith('//')) throw new RequestError(urlError)
+  const base = profile && profileBase(profile.baseUrl)
+  if (relative && !base) throw new RequestError('使用相对地址前，请先在当前环境设置 Base URL。')
+  const url = relative && base ? base.href.replace(/\/+$/, '') + raw : raw
+  const parsed = validateUrl(url)
+  if (relative && base && !parsed.pathname.startsWith(base.pathname.replace(/\/+$/, '') + '/')) {
+    throw new RequestError('相对地址不能跳出 Base URL 的路径前缀。')
+  }
+  return { url, sameOrigin: parsed.origin === base?.origin }
+}
+
+export function requestScope(raw: string, project: Context) {
+  const profile = project.httpProfiles?.[project.env]
+  if (!profile) return 'none'
+  if (!raw) return 'empty'
+  try {
+    return target(expand(raw, project, urlLimit, 'url'), profile).sameOrigin ? 'same' : 'cross'
+  } catch { return 'invalid' }
 }
 
 function cleanPairs(pairs: Pair[]) {
@@ -106,7 +177,8 @@ export function savedTemplate(draft: SavedRequest, project: Context): SavedReque
   validateFields(draft)
   const name = draft.name.trim()
   if (!name || name.length > 100) throw new RequestError('请填写请求名称，最多 100 个字符。')
-  validateUrl(draft.url.replace(tokens, (_, _dollar, _braces, offset) => offset === 0 ? 'https://localhost' : '1'))
+  target(draft.url.replace(tokens, (_, _dollar, _braces, offset) => offset === 0 ? 'https://localhost' : '1'),
+    project.httpProfiles?.[project.env])
   const query = cleanPairs(draft.query)
   const headers = cleanPairs(draft.headers)
   const bodyType = acceptsBody(draft.method) ? draft.bodyType : 'none'
@@ -119,7 +191,10 @@ export function savedTemplate(draft: SavedRequest, project: Context): SavedReque
     || secretAssignment(text) || hasKnownSecret(text.replace(tokens, ''), project)) {
     throw new RequestError(secretError)
   }
-  return { id: draft.id, name, method: draft.method, url: draft.url, query, headers, bodyType, body, timeoutMs: draft.timeoutMs }
+  return {
+    id: draft.id, name, method: draft.method, url: draft.url, query, headers, bodyType, body, timeoutMs: draft.timeoutMs,
+    ...(draft.inheritProfile === false && { inheritProfile: false }),
+  }
 }
 
 function resolve(key: string, project: Context) {
@@ -148,26 +223,73 @@ function expand(text: string, project: Context, limit: number, mode: 'url' | 'js
   return result
 }
 
+function validateHeader(name: string, value: string, seen: Set<string>) {
+  const key = name.toLowerCase()
+  if (!/^[!#$%&'*+.^_`|~\w-]+$/.test(name) || /[\x00-\x08\x0a-\x1f\x7f]/.test(value)) {
+    throw new RequestError(describeFailure('invalidHeader'))
+  }
+  if (reserved.test(key) || seen.has(key)) throw new RequestError(describeFailure('reservedHeader'))
+  seen.add(key)
+}
+
+type ProfileForm = {
+  baseUrl: string
+  headers: (Pair & { originalName?: string })[]
+  token: string
+  forgetToken: boolean
+}
+
+export function prepareProfile(project: Context, form: ProfileForm) {
+  const previous = project.httpProfiles?.[project.env]
+  const base = profileBase(form.baseUrl)
+  if (hasKnownSecret(form.baseUrl, project)) throw new RequestError(baseError)
+  const reuse = previous && baseOrigin(previous.baseUrl) === base.origin ? previous : undefined
+  const raw = form.token.replace(/^Bearer +/i, '')
+  if (!form.forgetToken && (/[^\x21-\x7e]/.test(raw) || (form.token && !raw))) {
+    throw new RequestError('请输入不含空白的 ASCII 裸 Token。')
+  }
+  if (previous?.hasToken && !reuse && !form.forgetToken && !raw) {
+    throw new RequestError('Base URL 已跨源，请重新输入 Token 或选择忘记。')
+  }
+  const token = form.forgetToken ? '' : raw || (reuse ? null : '')
+  const hasToken = token === null ? reuse?.hasToken : !!token
+  const seen = new Set<string>()
+  if (hasToken) seen.add('authorization')
+  let bytes = hasToken ? encoder.encode(`Authorization: Bearer ${token ?? ''}\r\n`).length : 0
+  if (form.headers.length + seen.size > 96) throw new RequestError(describeFailure('headerLimit'))
+  const headers = form.headers.map(row => {
+    const name = row.name.trim()
+    if (hasToken && name.toLowerCase() === 'authorization') {
+      throw new RequestError('Bearer Token 与公共 Authorization 只能选一项。（reservedHeader）')
+    }
+    validateHeader(name, row.value, seen)
+    const keep = name === row.originalName && reuse?.headers.some(header => header.name === name)
+    if (row.value.includes('••••••') || (!keep && !row.value)) {
+      throw new RequestError('新增、改名或跨源的公共请求头需重新填写值，或移除该行。')
+    }
+    bytes += name.length + encoder.encode(row.value).length + 4
+    return { name, enabled: row.enabled, value: row.value || null }
+  })
+  if (bytes > headerLimit) throw new RequestError(describeFailure('headerLimit'))
+  return { projectId: project.id, environment: project.env, previousId: reuse?.id ?? null, baseUrl: form.baseUrl, headers, token }
+}
+
 export function prepareRequest(draft: SavedRequest, project: Context, id: string) {
   validateFields(draft)
-  let url = expand(draft.url, project, urlLimit, 'url')
+  const profile = project.httpProfiles?.[project.env]
+  const address = expand(draft.url, project, urlLimit, 'url')
   const query = new URLSearchParams()
   for (const pair of cleanPairs(draft.query)) {
     if (pair.enabled) query.append(pair.name, expand(pair.value, project, urlLimit))
   }
-  if (query.size) url += (url.includes('?') ? /[?&]$/.test(url) ? '' : '&' : '?') + query.toString()
-  validateUrl(url)
+  const separator = address.includes('?') ? /[?&]$/.test(address) ? '' : '&' : '?'
+  const { url, sameOrigin } = target(query.size ? address + separator + query.toString() : address, profile)
   const headers: [string, string][] = []
   const seen = new Set<string>()
   for (const pair of cleanPairs(draft.headers)) {
     if (!pair.enabled) continue
-    const key = pair.name.toLowerCase()
     const value = expand(pair.value, project, headerLimit)
-    if (!/^[!#$%&'*+.^_`|~\w-]+$/.test(key) || /[\x00-\x08\x0a-\x1f\x7f]/.test(value)) {
-      throw new RequestError('请求头名称无效或值含控制字符。')
-    }
-    if (reserved.test(key) || seen.has(key)) throw new RequestError('请移除重复或由传输层管理的请求头。')
-    seen.add(key)
+    validateHeader(pair.name, value, seen)
     headers.push([pair.name, value])
   }
   let body: string | null = null
@@ -178,22 +300,30 @@ export function prepareRequest(draft: SavedRequest, project: Context, id: string
       headers.push(['Content-Type', draft.bodyType === 'json' ? 'application/json' : 'text/plain; charset=utf-8'])
     }
   }
-  return { id, environment: project.env, method: draft.method, url, headers, body, timeoutMs: draft.timeoutMs }
+  return {
+    id, projectId: project.id, environment: project.env, method: draft.method, url, headers, body, timeoutMs: draft.timeoutMs,
+    ...(sameOrigin && profile && draft.inheritProfile !== false && { profileId: profile.id }),
+  }
 }
 
 const failures: Record<string, string> = {
   invalidId: '请求标识无效。', busy: '已有请求在处理中，请稍后再试。', cancelled: '请求已取消。',
   expired: '确认已过期，请重新发送。', invalidUrl: urlError, invalidMethod: '不支持该请求方法。',
   invalidTimeout: '超时应为 100 到 120000 毫秒。', invalidBody: 'GET 和 HEAD 不支持请求体。',
-  invalidHeader: '请求头无效。', reservedHeader: '请移除重复或由传输层管理的请求头。',
+  invalidHeader: '请求头名称无效或值含控制字符。', reservedHeader: '请移除重复或由传输层管理的请求头。',
   headerLimit: '请求头超过 96 行或 64 KiB。', bodyLimit: '请求体超过 1 MiB。',
   responseLimit: '响应超过 4 MiB，已停止读取。', responseHeaders: '响应头超过 96 行或 64 KiB。',
-  timeout: '请求超时。', connect: '连接失败，请检查地址、网络和站点证书。', read: '读取响应失败。',
+  timeout: '请求超时。检查服务响应时间或调整超时设置。', connect: '连接失败，请检查主机、端口和服务是否可用。', read: '读取响应失败，请检查网络和服务日志。',
+  tls: 'TLS 握手失败，请检查证书信任链、有效期和主机名。', dns: 'DNS 解析失败，请检查域名、网络和 DNS 设置。',
+  profileMissing: '找不到当前环境凭证，请清除配置并重新录入 Base URL 和凭证。',
+  profileScope: '配置与当前项目、环境或目标源不符，请检查 Base URL。',
+  profileInvalid: '环境配置无效，请检查 Base URL、公共请求头和 Token。',
+  profileStorage: '无法读写本机凭证，请检查系统账户和存储权限。',
   transport: 'HTTP 传输失败。', client: '无法初始化 HTTP 客户端。',
 }
 
 export function describeFailure(error: unknown) {
   if (error instanceof RequestError) return error.message
-  if (typeof error === 'string' && Object.hasOwn(failures, error)) return failures[error]
+  if (typeof error === 'string' && Object.hasOwn(failures, error)) return `${failures[error]}（${error}）`
   return '请求未完成，请检查桌面应用与请求设置。'
 }

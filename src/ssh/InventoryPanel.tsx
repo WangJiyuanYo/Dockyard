@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Boxes, ChevronLeft, ChevronRight, Coffee, Download, Search } from 'lucide-react'
 import { exportText, failure } from '../bridge'
+import { useDocumentVisible } from '../visibility'
 import { exportInventory, filterInventory, pageSize, statistics, type Kind } from './inventory'
 import type { Inventory } from './model'
 import { DockerRow, JavaRow } from './Rows'
@@ -10,12 +11,14 @@ const sections = {
   docker: { label: 'Docker', icon: Boxes, noun: 'Docker 容器', columns: ['容器 / 镜像', '状态', '端口 / 网络', '服务 / 项目'] },
 }
 
-export default function InventoryPanel({ data, checkedAt }: { data: Inventory; checkedAt?: number }) {
+export default function InventoryPanel({ data, checkedAt, active = true }: { data: Inventory; checkedAt?: number; active?: boolean }) {
   const [kind, setKind] = useState<Kind>(!data.java.length && data.docker.length ? 'docker' : 'java')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(0)
-  const rows = useMemo(() => filterInventory(data, query), [data, query])
-  const stats = useMemo(() => statistics(rows), [rows])
+  const visible = useDocumentVisible() && active
+  const rows = useMemo(() => visible ? filterInventory(data, query) : null, [visible, data, query])
+  const stats = useMemo(() => rows && statistics(rows), [rows])
+  if (!rows || !stats) return null
   const pages = Math.ceil(rows[kind].length / pageSize)
   const current = Math.max(0, Math.min(page, pages - 1))
   const start = current * pageSize

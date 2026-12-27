@@ -2,10 +2,12 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { newProject } from '../model'
-import HttpClient from './index'
+import HttpClient, { requestShortcut } from './index'
 import { draftsFor, forgetDraft, rememberDraft } from './drafts'
 import { newRequest, type HttpResponse } from './model'
-import ResponsePanel, { responseView } from './ResponsePanel'
+import ResponsePanel, { responseView, selectFields } from './ResponsePanel'
+import { createJsonQuery } from '../toolbox/jsonPath'
+import { diagnose } from './diagnostics'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => true }))
 
@@ -63,6 +65,75 @@ describe('HTTP 面板', () => {
     expect(markup).not.toContain('<img')
     const hidden = renderToStaticMarkup(<ResponsePanel result={{ ...unsafe, concealed: true }} busy={false} />)
     expect(hidden).toContain('http-reveal')
+    expect(hidden).not.toContain('http-filter')
     expect(hidden).not.toContain('example.test')
+  })
+
+  it('仅可见且可格式化的 JSON 能筛选，路径错误不能复制上次结果', () => {
+    const render = (body: string, size: number) => renderToStaticMarkup(<ResponsePanel
+      result={{ ...result, body, size, concealed: false }} busy={false} />)
+    expect(render(result.body, 30)).toContain('http-filter')
+    expect(render(result.body, 524289)).not.toContain('http-filter')
+    expect(render('not json', 8)).not.toContain('http-filter')
+    const query = createJsonQuery(result.body)
+    expect(selectFields(query, '$.id')).toMatchObject({ text: '9007199254740993', hint: '匹配 1 项' })
+    expect(selectFields(query, '$.missing')).toMatchObject({ text: '', failed: true })
+  })
+
+  it('按当前环境显示继承状态，不展开地址变量或显示其他环境的配置', () => {
+    const profile = { id: 'local', baseUrl: 'https://example.test/v1', headers: [], hasToken: true }
+    const configured = { ...project, httpProfiles: { Local: profile, Dev: { ...profile, baseUrl: 'https://other.test' } } }
+    const same = renderToStaticMarkup(<HttpClient project={configured} requestId="saved" />)
+    expect(same).toContain('已保存 Token')
+    expect(same).toContain('data-testid="http-duplicate"')
+    expect(same).toContain('data-testid="http-profile-toggle"')
+    expect(same).toMatch(/data-testid="http-inherit"[^>]*checked/)
+    expect(same).not.toMatch(/sensitive-value|other\.test/)
+    const cross = renderToStaticMarkup(<HttpClient project={configured} initialUrl="https://elsewhere.test" />)
+    expect(cross).toContain('跨源请求，不继承')
+    expect(cross).toMatch(/data-testid="http-inherit"[^>]*disabled/)
+    expect(cross).not.toMatch(/data-testid="http-inherit"[^>]*checked/)
+    expect(invoke).not.toHaveBeenCalled()
+  })
+
+  it('快捷键只响应未被拦截且不在输入法组合中的 Ctrl+S 和 Ctrl+Enter', () => {
+    const event = { key: 's', ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, isComposing: false, defaultPrevented: false }
+    expect(requestShortcut(event)).toBe('save')
+    expect(requestShortcut({ ...event, key: 'Enter' })).toBe('send')
+    for (const change of [{ ctrlKey: false }, { shiftKey: true }, { altKey: true }, { metaKey: true },
+      { isComposing: true }, { defaultPrevented: true }, { key: 'k' }]) {
+      expect(requestShortcut({ ...event, ...change })).toBeUndefined()
+    }
+  })
+
+  it('401 显示固定诊断、业务错误码及响应头追踪 ID，兼容嵌套错误和正文追踪字段', () => {
+    const denied = {
+      ...result, status: 401, reason: 'Unauthorized', concealed: false,
+      body: '{"code":"AUTH_EXPIRED","message":"登录状态已失效"}', headers: [['X-Request-Id', 'qa-trace-937']] as [string, string][],
+    }
+    const markup = renderToStaticMarkup(<ResponsePanel result={denied} busy={false} />)
+    expect(markup).toContain('data-testid="http-diagnosis"')
+    expect(markup).toContain('身份验证失败')
+    expect(markup).toContain('登录状态已失效')
+    expect(markup).toContain('data-testid="http-trace">qa-trace-937')
+    expect(diagnose(denied)).toMatchObject({ code: 'AUTH_EXPIRED', message: '登录状态已失效', trace: 'qa-trace-937' })
+    expect(diagnose({ ...denied, headers: [], body: '{"error":{"code":422,"detail":"参数错误","trace_id":"abc-123"}}' }))
+      .toMatchObject({ code: '422', message: '参数错误', trace: 'abc-123' })
+    expect(diagnose({ ...denied, status: 429, body: 'not json' }).hint).toContain('Retry-After')
+  })
+
+  it('隐藏、过大或解码损坏的正文不提取诊断，危险追踪 ID 与敏感消息也不回显', () => {
+    const error = {
+      ...result, status: 403, concealed: false, body: '{"message":"private-value","traceId":"private-id"}',
+      headers: [['X-Trace-Id', 'https://example.test/?token=private']] as [string, string][],
+    }
+    for (const changed of [{ concealed: true }, { size: 512 * 1024 + 1 }, { lossy: true }]) {
+      expect(JSON.stringify(diagnose({ ...error, ...changed }))).not.toContain('private')
+    }
+    const hidden = renderToStaticMarkup(<ResponsePanel result={{ ...error, concealed: true }} busy={false} />)
+    expect(hidden).not.toContain('private')
+    expect(hidden).toContain('http-reveal')
+    expect(JSON.stringify(diagnose({ ...error, body: '{"message":"Bearer private","requestId":"token=private"}' })))
+      .not.toContain('private')
   })
 })

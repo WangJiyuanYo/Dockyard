@@ -29,12 +29,42 @@
 | `release/Dockyard_0.8.2_x64-setup.exe` | 5,992,487 | `A0D1C29CA94E6DBFF2727BB7F01D65E8AFFF6B15FBC46D0DACD18732E5C50B2E` |
 | `release/Dockyard_0.8.2.exe` | 22,538,752 | `CA1A22F821C796DA24179C4E4EC667EC34483AA84EFA9AC619CE23DBEB1C94D0` |
 | `release/Dockyard_0.9.0_x64-setup.exe` | 6,104,060 | `6D0F1BFA0414D10BCC59F2B2DEF11F45C4FA46AA3A66C64409FD1719D2CBAE5A` |
-| `release/Dockyard.exe` 与 `release/Dockyard_0.9.0.exe` | 23,085,568 | `3A840412EBD1D5D42B97E2060D023D19CD253B6036B8964627217BB5E14C421A` |
+| `release/Dockyard_0.9.0.exe` | 23,085,568 | `3A840412EBD1D5D42B97E2060D023D19CD253B6036B8964627217BB5E14C421A` |
+| `release/Dockyard_0.10.0_x64-setup.exe` | 6,210,839 | `F6EFC3137BECB44AD5D79EE9A0C953568A6B12659CC73941E65BFE9CFF6A70CC` |
+| `release/Dockyard.exe` 与 `release/Dockyard_0.10.0.exe` | 23,427,072 | `E1BD147C25C562D048A1522FDCB8D7AC5377702F892453C62D49707C9F9421E9` |
 | `release/tools/kubectl.exe`，独立可选组件 | 62,341,120 | `C3E0E4E867CB37AA0E84CB40D7A371701381D9D456798D5FA723DC3B440FBD63` |
 
 正式 NSIS 构建标识为 `dev.dockyard.workbench`。桌面回归使用独立 QA 标识，未在用户系统执行安装、升级或卸载，安装包未签名。
 
 0.3.0 完成 QA 验证后重新执行 `npm run tauri -- build --ci --bundles nsis`。核对 `installer.nsi` 中的版本和应用标识，以及安装器和可执行文件的 Windows 产品版本。正式程序含正式标识，未出现 QA 标识。0.2.0 旧程序按原哈希保留。
+
+## 0.10.0 轻量常驻与多环境 HTTP 调试
+
+2026 年 12 月 27 日，Windows x64。桌面专项使用独立应用标识 `dev.dockyard.workbench.qa` 的 Tauri Release。HTTP、SSH、Kubernetes 和上游 MCP 测试均在本机隔离环境运行。
+
+| 项目 | 验收结果 |
+| --- | --- |
+| 单元与集成 | 27 个文件的 335 项 Vitest、161 项 Rust Release、2 项 Node MCP 和 3 组 Edge UI 全部通过。Rust 格式检查、严格 Clippy、TypeScript 和 Vite 构建通过。两项默认忽略的官方 kubectl 联网测试未执行 |
+| 桌面回归 | 汇总五份最终报告，去重后 UI01–UI33 全部通过。UI24 复用已校验的 `v1.20.15` 缓存。UI25 覆盖两个集群。UI26–29 验证 SSH 两种身份认证、清单、授权和凭据生命周期 |
+| UI30 | 两个常驻 Agent 独立授权、启停、编辑、重启恢复和轮换通过。验证托盘原生隐藏事件、第二次启动恢复窗口且端口和进程不变、删除监听以及无启用项时 `--tray` 回退到桌面 |
+| 独立 Agent | `scripts/agent-probe.mjs` 在独立进程内完成 MCP 初始化、工具发现和输入模式校验。调用 `dockyard_projects`、`dockyard_workspace` 和 `dockyard_port`，核对项目 Dockyard、`main`、测试时的 Git HEAD `0329f2d2c8005d663ec4f7125780a77c099c6038`、技术栈和实际监听进程。跨项目查询被拒绝，缺少令牌返回 HTTP 401 |
+| UI31–32 | 回环服务器核对环境隔离、路径前缀、模板复制、快捷键、请求头覆盖、关闭继承、跨端口不继承、重启复用、轮换和忘记。验证成功响应的字段筛选及出错时的诊断。另用 Rust 测试覆盖凭据作用域、事务回滚与响应遮盖 |
+| UI33 | 在工具箱验证 JWT 时间状态和清空、JSON 数组路径提取及大整数保真。JWT 工具只做本地解码，未验证签名 |
+| 发行包 | 7-Zip 完整性检查通过。正式程序及安装包产品版本均为 `0.10.0`，核对 NSIS 脚本和正式标识。内嵌程序与独立版只差三个打包标记字节（`NSS` 与 `UNK`）。保留 0.9.0 版本化文件。程序未签名，未在系统中实际安装、升级或卸载 |
+
+### 两个常驻 Agent 的空闲开销
+
+启用 `DOCKYARD_PROBE=1` 与 `DOCKYARD_MEASURE=1` 后运行 `npm run test:agents`。对每个进程树单独采样 10 秒，采样前后均验证实际 MCP 调用。CPU 按整机逻辑处理器数归一化。总工作集为各进程工作集之和，包含可能重复计算的共享页。
+
+| 启动与显示方式 | 进程数 | 私有工作集 | 总工作集 | CPU |
+| --- | ---: | ---: | ---: | ---: |
+| 无调试器，普通启动至首页 | 7 | 112.1 MiB | 411.0 MiB | 0.029% |
+| 无调试器，`--tray` 启动且尚未打开窗口 | 1 | 2.9 MiB | 21.6 MiB | 0.000% |
+| 已操作并收起窗口，连接 WebView2 调试器 | 7 | 172.6 MiB | 463.1 MiB | 0.342% |
+
+`--tray` 在首次打开窗口前不创建 WebView2，本次样本的私有工作集比普通首页低约 97.4%。CPU 显示为零仅表示本次采样精度内未测得占用。打开过的窗口收起时保留草稿和 WebView2，带调试器的样本超过 150 MiB 目标，不能据此推算普通收起窗口的开销。
+
+常规桌面回归从进程启动至首次内容绘制为 987、979 毫秒，切换项目为 62 毫秒。HTTP 专项最终两次为 1131、860 毫秒，较早一轮曾出现 2307 毫秒。测试未清空系统缓存，无法保证每次冷启动均低于 1.5 秒。
 
 ## 0.9.0 常驻 MCP 与系统托盘
 

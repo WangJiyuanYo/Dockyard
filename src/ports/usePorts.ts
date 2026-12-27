@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { confirmAction, desktop, failure, notify } from '../bridge'
+import { useDocumentVisible } from '../visibility'
 import { externalTarget, managed, processLabel, sameOwner, stopPrompt, type Port } from './model'
 
 export function usePorts(automatic: boolean) {
@@ -10,6 +11,8 @@ export function usePorts(automatic: boolean) {
   const [busy, setBusy] = useState<'read' | 'stop' | ''>('')
   const active = useRef(false)
   const pending = useRef(false)
+  const initialized = useRef(false)
+  const visible = useDocumentVisible()
 
   const read = useCallback(async () => {
     try {
@@ -71,20 +74,17 @@ export function usePorts(automatic: boolean) {
 
   useEffect(() => {
     active.current = true
-    void refresh()
     return () => { active.current = false }
-  }, [refresh])
+  }, [])
 
   useEffect(() => {
-    if (!desktop || !automatic) return
-    const tick = () => { if (!document.hidden) void refresh() }
-    const timer = window.setInterval(tick, 5000)
-    document.addEventListener('visibilitychange', tick)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', tick)
-    }
-  }, [automatic, refresh])
+    if (!desktop || !visible) return
+    if (!initialized.current || automatic) void refresh()
+    initialized.current = true
+    if (!automatic) return
+    const timer = window.setInterval(() => void refresh(), 5000)
+    return () => window.clearInterval(timer)
+  }, [automatic, visible, refresh])
 
   return { rows, updated, busy, error, refresh }
 }

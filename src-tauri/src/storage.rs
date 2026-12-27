@@ -4,7 +4,7 @@ use tauri::{AppHandle, Manager};
 use zeroize::Zeroize;
 
 mod credentials;
-pub(crate) use credentials::{read_credential, Vault};
+pub(crate) use credentials::{read_credential, read_http_profile, Vault};
 
 #[cfg(windows)]
 pub(crate) fn protect(input: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
@@ -61,7 +61,7 @@ pub(crate) fn protect(_: &[u8], _: bool) -> Result<Vec<u8>, String> {
     Err("此平台尚未配置安全存储".to_string())
 }
 
-fn open(path: PathBuf) -> Result<Connection, String> {
+pub(crate) fn open(path: PathBuf) -> Result<Connection, String> {
     std::fs::create_dir_all(&path).map_err(|error| error.to_string())?;
     let connection =
         Connection::open(path.join("dockyard.sqlite3")).map_err(|error| error.to_string())?;
@@ -71,6 +71,9 @@ fn open(path: PathBuf) -> Result<Connection, String> {
         id INTEGER PRIMARY KEY CHECK(id=1), payload BLOB NOT NULL, updated INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS ssh_credentials (
+        id TEXT PRIMARY KEY NOT NULL, payload BLOB NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS http_profiles (
         id TEXT PRIMARY KEY NOT NULL, payload BLOB NOT NULL
     )",
         )
@@ -89,7 +92,7 @@ fn load(connection: &Connection) -> Result<Option<String>, String> {
     .transpose()
 }
 
-fn save(connection: &Connection, payload: &str, vault: &Vault) -> Result<(), String> {
+pub(crate) fn save(connection: &Connection, payload: &str, vault: &Vault) -> Result<(), String> {
     if payload.len() > 32 * 1024 * 1024 {
         return Err("工作区超过 32 MB，请清理历史记录".into());
     }

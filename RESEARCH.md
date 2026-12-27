@@ -1,5 +1,18 @@
 # Dockyard 功能调研
 
+## 0.10 本机接口调用与结果处理
+
+2026 年 12 月 27 日查阅以下官方资料。选择标准是反复调用同一接口时减少重复输入，在本地完成排查，且不增加常驻服务或云端依赖。
+
+| 资料 | 可复用的做法 | 本次落地 |
+| --- | --- | --- |
+| [Bruno 环境](https://docs.usebruno.com/variables/environment-variables) · [请求头优先级](https://docs.usebruno.com/send-requests/REST/req-header) | 在一组请求之间复用公共头，同时保留单个请求覆盖能力 | 复用项目已有的五种环境，单独维护 Base URL、公共 Header 和 Bearer Token。允许请求覆盖和完全关闭继承 |
+| [Insomnia 环境与秘密变量](https://developer.konghq.com/insomnia/environments/) | 把跨环境变化的值放进独立配置，敏感变量单独保护 | 使用系统账户加密，密钥与请求模板分开。Rust 校验项目、环境和协议、主机、端口，换站点时不沿用旧值 |
+| [Postman 响应查看器](https://learning.postman.com/docs/use/send-requests/response-data/responses) | 在嵌套结果中按路径选取需要的字段 | 提供对象、数组、引号键名和数组通配符，直接保留原始数字，避免长整型 ID 失真 |
+| [DevToys 工具清单](https://github.com/DevToys-app/DevToys#introduction) | 在本地查看令牌内容、提取 JSON 字段 | 只解码头部和载荷，检查时间，不索取签名密钥、不推断身份可信度 |
+
+暂缓脚本钩子、在线协作、自动刷新令牌和批量定时调用。当前重点是手动发送、成功结果、可定位的失败和可预测的凭据范围。
+
 ## 0.3 本地联调
 
 2026 年 12 月 26 日补充查阅了三份官方资料。选取场景是后端和前端联调时，从查看占用到启动服务，再到验证接口。

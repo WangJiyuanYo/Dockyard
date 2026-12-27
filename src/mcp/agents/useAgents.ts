@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useRef, useState } from 'react'
 import { copy, notify } from '../../bridge'
-import { set } from '../../store'
+import { get, set } from '../../store'
 import { describeError } from '../config'
 import { clientConfig, publicText } from '../share/model'
 import { agentCounts, type Agent, type AgentAction, type AgentConfig, type AgentDraft } from './model'
@@ -15,7 +15,9 @@ export function watchAgents(update: (agents: Agent[]) => void, report: (error: s
     try {
       const agents = await invoke<Agent[]>('agent_list')
       if (request !== generation) return
-      set(agentCounts(agents))
+      const counts = agentCounts(agents)
+      const state = get()
+      if (state.agentCount !== counts.agentCount || state.agentIssues !== counts.agentIssues) set(counts)
       update(agents)
       report('')
     } catch (error) {

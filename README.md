@@ -4,13 +4,13 @@ Windows 开发工作台。打开项目后，把当前任务、下一步、文件
 
 ## 第一次使用
 
-Dockyard 0.9.0 的本地发行文件按用途命名。升级前请先正常退出正在运行的旧版。Git 仓库只收录源码、图标、示例与文档，可按「开发与打包」构建。
+Dockyard 0.10.0 的本地发行文件按用途命名。升级前请先正常退出正在运行的旧版。Git 仓库只收录源码、图标、示例与文档，可按「开发与打包」构建。
 
 | 用途 | 文件 |
 | --- | --- |
-| 免安装，双击启动 | `release/Dockyard_0.9.0.exe`，发行目录中的通用启动文件为 `release/Dockyard.exe` |
-| Windows x64 安装包 | `release/Dockyard_0.9.0_x64-setup.exe` |
-| 源码包 | `release/Dockyard_0.9.0_source.zip` |
+| 免安装，双击启动 | `release/Dockyard_0.10.0.exe`，发行目录中的通用启动文件为 `release/Dockyard.exe` |
+| Windows x64 安装包 | `release/Dockyard_0.10.0_x64-setup.exe` |
+| 源码包 | `release/Dockyard_0.10.0_source.zip` |
 
 自行构建的安装包位于 `src-tauri/target/release/bundle/nsis`，代码签名需另行处理。运行依赖 Windows WebView2，安装器可在缺失时引导下载。应用自身不需要 Node、Rust、Java。项目脚本、Git、编辑器与第三方 MCP 服务使用各自的本机工具。
 
@@ -23,7 +23,14 @@ Dockyard 0.9.0 的本地发行文件按用途命名。升级前请先正常退�
 
 默认 IntelliJ IDEA 路径为 `D:\Users\<当前用户>\PycharmProjects\IntelliJ IDEA\bin\idea64.exe`，全局与项目级都能修改。检测到 Maven、Gradle 时优先 IDEA，其他项目默认 VS Code。Windows Terminal 不可用时打开系统命令提示符。
 
-## 0.9.0 为本机 Agent 提供常驻 MCP
+## 0.10.0 日常联调
+
+- 按 `Ctrl+8`，打开「环境设置」，保存当前环境的 Base URL、公共请求头和 Bearer Token。只需建一次 `/users/42` 这样的请求，切换到已配置的其他环境就能复用。`Ctrl+S` 保存模板，`Ctrl+Enter` 发送。凭据、跨源策略及故障排查见 [HTTP.md](HTTP.md)。
+- 按 `Ctrl+K` 搜索「JWT 内容查看」，在本地解码头部和载荷，检查签发、生效与到期时间。它不验证签名，不能据此判断身份或权限。
+- 搜索「JSON 路径提取」，用 `$.items[*].id` 批量取值，用 `$.items[0]["user.name"]` 访问含点号的键。保留大整数，支持压缩与复制。路径不支持任意代码、递归搜索或脚本过滤器。
+- 只需 MCP 时，在已启用常驻 Agent 的情况下，从项目根目录运行 `.\release\Dockyard.exe --tray`。首次打开窗口前不创建 WebView2。已有窗口的「收起到托盘」继续保留未保存的界面状态。
+
+## 为本机 Agent 提供常驻 MCP
 
 1. 按 `Ctrl+3`，选择「常驻 Agent」，输入名称并勾选允许读取的项目。默认从固定端口 `18643` 开始，可另外允许查询本机端口。
 2. 保留「随 Dockyard 启动」，保存并核对系统授权窗口。点「复制配置」，在可信客户端配置 Streamable HTTP。复制的内容含完整令牌，请放在客户端的安全存储中。
@@ -86,7 +93,8 @@ SSH 只读检查使用内置 Rust 客户端，Windows 无需另装 SSH 工具。
 | `Ctrl 7`、`Ctrl 8`、`Ctrl 9` | 端口管理、HTTP 调试、服务编排 |
 | `Ctrl+0` | Kubernetes 连接标签与 kubectl 命令 |
 | `Ctrl+Shift+S` | SSH 服务器，按端口、应用路径或容器检索 |
-| `Ctrl O`、`Ctrl S` | 添加项目、手动保存现场 |
+| `Ctrl O`、`Ctrl S` | 添加项目、手动保存现场。HTTP 页内 `Ctrl S` 保存当前请求或环境设置 |
+| `Ctrl Enter` | 在 HTTP 页发送当前请求 |
 | `Ctrl B`、`Ctrl Shift B` | 切换项目栏、工作台快捷栏 |
 | `Ctrl J`、`Ctrl Enter` | 切换运行面板，在命令编辑器中请求运行 |
 | `Ctrl ,` | 应用及项目设置 |
@@ -127,6 +135,7 @@ npm run build:qa
 npm run test:desktop -- --dialogs
 npm run test:ssh
 npm run test:agents
+npm run test:http
 node scripts/measure.mjs
 ```
 

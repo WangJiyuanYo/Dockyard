@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { Plus, Save, Send, ShieldCheck, Square, Trash2, X } from 'lucide-react'
+import { CopyPlus, Plus, Save, Send, ShieldCheck, SlidersHorizontal, Square, Trash2, X } from 'lucide-react'
 import { confirmAction, notify } from '../bridge'
 import { uid, type Project } from '../model'
 import { editProject } from '../store'
 import { draftsFor, forgetDraft, rememberDraft } from './drafts'
 import {
-  acceptsBody, containsCredential, describeFailure, emptyPair, methods, newRequest, prepareRequest,
-  protectResponse, savedTemplate, type HttpResponse, type Method, type Pair, type SavedRequest,
+  acceptsBody, baseOrigin, containsCredential, describeFailure, displayResponse, duplicateRequest, emptyPair, methods, newRequest,
+  prepareRequest, requestScope, savedTemplate, type HttpResponse, type Method, type Pair, type SavedRequest,
 } from './model'
+import ProfilePanel from './ProfilePanel'
 import ResponsePanel from './ResponsePanel'
 import './http.css'
 
@@ -16,6 +17,35 @@ type Props = { project: Project; initialUrl?: string; requestId?: string }
 const tabs = { query: '查询参数', headers: '请求头', body: '请求体' } as const
 const bodyOptions = { none: '无', text: '文本', json: 'JSON' } as const
 const cancel = (id: string) => invoke<boolean>('http_cancel', { id })
+
+export function requestShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey' | 'isComposing' | 'defaultPrevented'>) {
+  if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey || event.isComposing || event.defaultPrevented) return
+  if (event.key.toLowerCase() === 's') return 'save'
+  if (event.key === 'Enter') return 'send'
+}
+
+function Scope({ project, draft, busy, configure, inherit }: {
+  project: Project; draft: SavedRequest; busy: boolean; configure: () => void; inherit: (enabled: boolean) => void
+}) {
+  const profile = project.httpProfiles?.[project.env]
+  const scope = requestScope(draft.url, project)
+  const enabled = scope === 'same' && draft.inheritProfile !== false
+  const count = profile?.headers.filter(row => row.enabled).length ?? 0
+  return <div className="http-scope row" data-testid="http-scope">
+    <button className="outline" aria-haspopup="dialog" data-testid="http-profile-toggle" disabled={busy}
+      onClick={configure}><SlidersHorizontal size={14} />环境设置</button>
+    {profile && baseOrigin(profile.baseUrl) && <code className="http-base">{profile.baseUrl}</code>}
+    <span className={`grow ${scope === 'cross' || scope === 'invalid' ? 'http-warning' : 'muted'}`} role="status">
+      {scope === 'none' ? '设置 Base URL 后可用 /api 等相对路径' :
+        scope === 'cross' ? '跨源请求，不继承公共请求头和 Token' :
+        scope === 'invalid' ? '请检查地址、变量和 Base URL' :
+        scope === 'same' && !enabled ? '同源 · 此请求已停用继承' :
+        `${scope === 'same' ? '同源 · ' : ''}${count} 个公共请求头${profile?.hasToken ? ' · 已保存 Token' : ''}`}
+    </span>
+    {profile && <label className="row"><input type="checkbox" data-testid="http-inherit" disabled={busy || scope !== 'same'}
+      checked={enabled} onChange={event => inherit(event.target.checked)} />继承环境设置</label>}
+  </div>
+}
 
 function Pairs({ field, pairs, change }: { field: 'query' | 'headers'; pairs: Pair[]; change: (pairs: Pair[]) => void }) {
   const header = field === 'headers'
@@ -91,11 +121,13 @@ function Editor({ project, initialUrl, requestId }: Props) {
   const draftIndex = pending.indexOf(draft)
   const dirty = draftIndex >= 0
   const [busy, setBusy] = useState(false)
+  const [configuring, configure] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState<(HttpResponse & { concealed: boolean })>()
   const active = useRef('')
   const selected = saved.some(item => item.id === draft.id)
   const production = project.env === 'Production'
+  const profileId = project.httpProfiles?.[project.env]?.id
 
   useEffect(() => {
     setBusy(false)
@@ -106,7 +138,23 @@ function Editor({ project, initialUrl, requestId }: Props) {
       active.current = ''
       if (id) void cancel(id).catch(() => {})
     }
-  }, [project.env])
+  }, [project.env, profileId])
+
+  const shortcut = useEffectEvent((event: KeyboardEvent) => {
+    const action = requestShortcut(event)
+    if (!action || configuring || document.querySelector('[role=dialog],[role=alertdialog],[role=menu]')) return
+    if (event.target instanceof Element && !event.target.closest('.http-client') &&
+      event.target.closest('input,textarea,select,[contenteditable=true],.dy-panel')) return
+    event.preventDefault()
+    if (busy || active.current || event.repeat) return
+    if (action === 'save') save()
+    else void send()
+  })
+
+  useEffect(() => {
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [])
 
   function change(patch: Partial<SavedRequest>) {
     const next = { ...draft, ...patch }
@@ -117,6 +165,14 @@ function Editor({ project, initialUrl, requestId }: Props) {
 
   function open(next: SavedRequest) {
     forgetDraft(project.id, draft)
+    setDraft(next)
+    setError('')
+    setResult(undefined)
+  }
+
+  function duplicate() {
+    const next = duplicateRequest(draft, uid())
+    rememberDraft(project.id, next)
     setDraft(next)
     setError('')
     setResult(undefined)
@@ -162,12 +218,7 @@ function Editor({ project, initialUrl, requestId }: Props) {
       setBusy(true)
       const response = await invoke<HttpResponse>('http_send', { request })
       if (active.current !== id) return
-      const protect = (text: string) => protectResponse(text, project, request.headers)
-      setResult({
-        ...response,
-        headers: response.headers.map(([key, value]) => [key, protect(value) ? '••••••' : value]),
-        concealed: protect(response.body),
-      })
+      setResult(displayResponse(response, project, request))
     } catch (error) {
       if (active.current === id) setError(describeFailure(error))
     } finally {
@@ -205,8 +256,11 @@ function Editor({ project, initialUrl, requestId }: Props) {
         </select>
         <input aria-label="请求名称" data-testid="http-name" disabled={busy} maxLength={100} autoComplete="off"
           placeholder="请求名称（保存时填写）" value={draft.name} onChange={event => change({ name: event.target.value })} />
-        <button className="outline" disabled={busy} data-testid="http-save" onClick={save}>
+        <button className="outline" disabled={busy} data-testid="http-save" onClick={save}
+          title="保存请求（Ctrl+S）" aria-keyshortcuts="Control+S">
           <Save size={14} />保存{dirty && <span className="http-dirty" aria-label="未保存" />}</button>
+        <button className="icon" aria-label="复制为新草稿" title="复制为新草稿" disabled={busy}
+          data-testid="http-duplicate" onClick={duplicate}><CopyPlus /></button>
         <button className="icon" aria-label="删除请求" title="删除请求" disabled={busy || !selected}
           data-testid="http-delete" onClick={remove}><Trash2 /></button>
       </div>
@@ -216,12 +270,18 @@ function Editor({ project, initialUrl, requestId }: Props) {
           {methods.map(method => <option key={method}>{method}</option>)}
         </select>
         <input className="grow mono" aria-label="请求地址" data-testid="http-url" disabled={busy}
-          autoComplete="off" spellCheck={false} placeholder="http://127.0.0.1:8080/health" value={draft.url}
+          autoComplete="off" spellCheck={false} placeholder={profileId ? '/api 或完整 HTTP(S) 地址' : 'http://127.0.0.1:8080/health'} value={draft.url}
           onChange={event => change({ url: event.target.value })} />
         {busy ? <button className="danger outline" onClick={stop} data-testid="http-cancel"><Square size={14} />取消</button> :
-          <button className="primary" onClick={send} data-testid="http-send"><Send size={15} />发送</button>}
+          <button className="primary" onClick={send} data-testid="http-send" title="发送请求（Ctrl+Enter）"
+            aria-keyshortcuts="Control+Enter"><Send size={15} />发送</button>}
       </div>
-      {error && <p className="http-error danger" data-testid="http-error" role="alert">{error}</p>}
+      <Scope project={project} draft={draft} busy={busy} configure={() => configure(true)}
+        inherit={inheritProfile => change({ inheritProfile })} />
+      {configuring && <ProfilePanel key={project.env} project={project} close={() => configure(false)} />}
+      {error && <p className="http-error danger" data-testid="http-error" role="alert">
+        <span data-testid={result ? undefined : 'http-diagnosis'}>{error}</span>
+      </p>}
       <div className="http-workspace">
         <fieldset disabled={busy} className="http-editor">
           <RequestPanel key={draft.id} draft={draft} change={change} />

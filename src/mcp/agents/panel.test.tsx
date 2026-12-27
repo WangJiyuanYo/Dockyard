@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { copy } from '../../bridge'
-import { set } from '../../store'
+import { get, set } from '../../store'
 import McpHub from '../index'
 import { emptyMcp } from '../model'
 import { clientConfig } from '../share/model'
@@ -25,7 +25,7 @@ const second: Agent = {
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => false }))
 vi.mock('../../bridge', () => ({ copy: vi.fn(), notify: vi.fn() }))
 vi.mock('../../store', () => ({
-  set: vi.fn(),
+  get: vi.fn(() => ({})), set: vi.fn(),
   useStore: (select: (state: { data: { projects: AgentProject[]; current: string } }) => unknown) =>
     select({ data: { projects, current: 'current' } }),
 }))
@@ -190,5 +190,18 @@ describe('Agent 命令与刷新', () => {
     await pending
     expect(set).toHaveBeenCalledExactlyOnceWith({ agentCount: 0, agentIssues: 0 })
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('计数不变时只刷新列表和调用记录，不触发工作台更新', async () => {
+    vi.useFakeTimers()
+    vi.mocked(get).mockReturnValue({ ...get(), agentCount: 1, agentIssues: 0 })
+    const update = vi.fn()
+    const calls = [{ time: 10, tool: 'dockyard_projects', ok: true, durationMs: 1 }]
+    vi.mocked(invoke).mockResolvedValueOnce([first]).mockResolvedValueOnce([{ ...first, calls }])
+    const watcher = watchAgents(update, vi.fn())
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(update).toHaveBeenLastCalledWith([{ ...first, calls }])
+    expect(set).not.toHaveBeenCalled()
+    watcher.dispose()
   })
 })

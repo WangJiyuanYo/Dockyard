@@ -14,9 +14,16 @@ use mcp::host::agents;
 use tauri::Manager;
 
 fn main() {
+    let tray_only = std::env::args_os().skip(1).any(|arg| arg == "--tray");
+    let mut context = tauri::generate_context!();
+    if tray_only {
+        context.config_mut().app.windows[0].create = false;
+    }
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            tray::restore(app);
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|arg| arg == "--tray") {
+                tray::restore(app);
+            }
         }))
         .plugin(tauri_plugin_dialog::init())
         .manage(workspace::Watcher::default())
@@ -26,6 +33,20 @@ fn main() {
         .manage(kube::Kube::default())
         .manage(ssh::Ssh::default())
         .manage(storage::Vault::default())
+        .setup(move |app| {
+            if tray_only {
+                let handle = app.handle();
+                let agents = handle.state::<agents::Agents>();
+                if !matches!(
+                    tauri::async_runtime::block_on(agents.start_in_tray(handle)),
+                    Ok(true)
+                ) || tray::show_icon(handle).is_err()
+                {
+                    tray::create_main(handle)?;
+                }
+            }
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 window.state::<mcp::host::Host>().clear();
@@ -89,6 +110,7 @@ fn main() {
             agents::agent_save,
             agents::agent_action,
             agents::agent_background,
+            http_client::profiles::http_save_profile,
             http_client::http_send,
             http_client::http_cancel,
             mcp::mcp_connect,
@@ -96,6 +118,6 @@ fn main() {
             mcp::mcp_status,
             mcp::mcp_request
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("Dockyard 无法启动");
 }

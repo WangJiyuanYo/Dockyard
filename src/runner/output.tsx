@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { ArrowDownToLine, Check, Copy, Download, Eraser, Search, Timer } from 'lucide-react'
 import { confirmAction, exportText, notify } from '../bridge'
@@ -57,19 +57,25 @@ function clean(text: string) {
   return text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').replace(/[\p{Cf}\x00-\x08\x0b-\x1f\x7f]/gu, '')
 }
 
-export function Output({ id, active, running }: { id: string, active: boolean, running: boolean }) {
-  const cursor = useRef(0)
+type LogView = { after: number; channel: string; search: string; follow: boolean; timestamps: boolean }
+
+export const Output = memo(function Output({ id, active, running }: { id: string, active: boolean, running: boolean }) {
+  const [view, setView] = useState<LogView>({ after: 0, channel: '', search: '', follow: true, timestamps: true })
+  if (!active) return null
+  return <Log id={id} running={running} view={view} change={patch => setView(previous => ({ ...previous, ...patch }))} />
+})
+
+function Log({ id, running, view, change }: {
+  id: string; running: boolean; view: LogView; change: (patch: Partial<LogView>) => void
+}) {
+  const { channel, search, follow, timestamps } = view
+  const cursor = useRef(view.after)
   const [lines, setLines] = useState<Line[]>([])
   const [pending, setPending] = useState<Line[]>([])
-  const [channel, setChannel] = useState('')
-  const [search, setSearch] = useState('')
   const [error, setError] = useState('')
   const [clipped, setClipped] = useState(false)
-  const [follow, setFollow] = useState(true)
-  const [timestamps, setTimestamps] = useState(true)
   const [caughtUp, setCaughtUp] = useState(false)
   useEffect(() => {
-    if (!active) return
     let closed = false
     let timer = 0
     setCaughtUp(false)
@@ -100,10 +106,12 @@ export function Output({ id, active, running }: { id: string, active: boolean, r
     }
     void poll()
     return () => { closed = true; window.clearTimeout(timer) }
-  }, [id, active, running])
+  }, [id, running])
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase()
-    return lines.concat(pending).filter(line =>
+    const all = pending.length ? lines.concat(pending) : lines
+    if (!channel && !query) return all
+    return all.filter(line =>
       (!channel || channel === line.channel) && (!query || line.text.toLowerCase().includes(query)))
   }, [lines, pending, channel, search])
   async function send(save: boolean) {
@@ -117,21 +125,21 @@ export function Output({ id, active, running }: { id: string, active: boolean, r
   }
   return <div className="dy-run-output">
     <div className="dy-run-bar">
-      <select aria-label="日志通道" value={channel} onChange={event => setChannel(event.target.value)}>
+      <select aria-label="日志通道" value={channel} onChange={event => change({ channel: event.target.value })}>
         <option value="">全部输出</option>
         {Object.entries(channels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select>
-      <div className="dy-run-find"><Search size={13} /><input type="search" aria-label="查找日志" placeholder="查找日志" value={search} onChange={event => setSearch(event.target.value)} /></div>
+      <div className="dy-run-find"><Search size={13} /><input type="search" aria-label="查找日志" placeholder="查找日志" value={search} onChange={event => change({ search: event.target.value })} /></div>
       <span className="muted dy-run-count">{clipped ? '已截断 · ' : ''}{filtered.length} 行</span>
-      <button className="icon" title="显示时间" aria-pressed={timestamps} onClick={() => setTimestamps(!timestamps)}><Timer /></button>
-      <button className="icon" title={follow ? '暂停跟随' : '跟随最新输出'} aria-pressed={follow} onClick={() => setFollow(!follow)}><ArrowDownToLine /></button>
+      <button className="icon" title="显示时间" aria-pressed={timestamps} onClick={() => change({ timestamps: !timestamps })}><Timer /></button>
+      <button className="icon" title={follow ? '暂停跟随' : '跟随最新输出'} aria-pressed={follow} onClick={() => change({ follow: !follow })}><ArrowDownToLine /></button>
       <button className="icon" title="复制筛选结果" disabled={!filtered.length || !caughtUp} onClick={() => send(false).catch(fail)}><Copy /></button>
       <button className="icon" title="导出筛选结果" disabled={!filtered.length || !caughtUp} onClick={() => send(true).catch(fail)}><Download /></button>
-      <button className="icon" title="清屏，仅清空当前视图" onClick={() => { setLines([]); setPending([]); setFollow(true) }}><Eraser /></button>
+      <button className="icon" title="清屏，仅清空当前视图" onClick={() => { setLines([]); setPending([]); change({ after: cursor.current, follow: true }) }}><Eraser /></button>
     </div>
     {error ? <div className="dy-run-empty">{error}</div> : !filtered.length ?
       <div className="dy-run-empty">{search || channel ? '没有匹配的日志' : !caughtUp ? '正在读取输出…' : running ? '等待进程输出…' : <><Check size={15} />暂无输出</>}</div>
-      : <VirtualList count={filtered.length} height={21} follow={follow} pause={() => setFollow(false)} label="运行日志"
+      : <VirtualList count={filtered.length} height={21} follow={follow} pause={follow ? () => change({ follow: false }) : undefined} label="运行日志"
         render={index => {
           const line = filtered[index]
           return <div key={line.seq || line.channel} className={`dy-run-line dy-run-${line.channel}`}>

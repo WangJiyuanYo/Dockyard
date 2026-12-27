@@ -20,13 +20,20 @@ export function normalizedJson(input: string) {
   }, 2)
 }
 
-export function formatJson(input: string, indent: number) {
+export function jsonTokens(input: string) {
   parseJson(input)
-  const tokens = input.match(/"(?:\\.|[^"\\])*"|[{}[\],:]|[^\s{}[\],:"]+/g)!
+  return input.match(/"(?:\\.|[^"\\])*"|[{}[\],:]|[^\s{}[\],:"]+/g)!
+}
+
+export function formatJson(input: string, indent: number) {
+  return formatJsonTokens(jsonTokens(input), indent)
+}
+
+export function formatJsonTokens(tokens: string[], indent: number) {
+  if (!indent) return tokens.join('')
   let depth = 0
   let padding = 0
   const newline = () => {
-    if (!indent) return ''
     padding += depth * indent
     if (padding > 8 * 1024 * 1024) throw new Error('缩进内容过大，请切换到压缩模式')
     return '\n' + ' '.repeat(depth * indent)
@@ -41,7 +48,7 @@ export function formatJson(input: string, indent: number) {
       return (['{', '['].includes(tokens[index - 1]) ? '' : newline()) + token
     }
     if (token === ',') return token + newline()
-    if (token === ':' && indent) return ': '
+    if (token === ':') return ': '
     return token
   }).join('')
 }

@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useStore } from '../store'
 import { describeError, endpoint, uid, type Json } from './config'
 import { kindLabels, targetId, type Kind, type McpContext, type Server } from './model'
 import { emptyCatalog, type Catalog, type Item } from './schema'
@@ -63,9 +64,13 @@ export class ReconnectPlan {
   }
 }
 
-export function useConnections(servers: Server[], context: McpContext) {
+type View = 'active' | 'inactive' | 'hidden'
+
+export function useConnections(servers: Server[], context: McpContext, view: View) {
   const sessions = useRef(new Map<string, string>())
   const retries = useRef(new Map<string, ReconnectPlan>())
+  const sharing = useStore(state => state.sharing)
+  const previousView = useRef(view)
   const scope = useRef({ servers, context })
   const [connections, setConnections] = useState<Record<string, Connection>>({})
   const change = (serverId: string, id: string, patch: Partial<Connection>) => {
@@ -116,6 +121,7 @@ export function useConnections(servers: Server[], context: McpContext) {
       for (const id of sessions.current.values()) void terminate(id)
       sessions.current.clear()
       window.dispatchEvent(new CustomEvent('dockyard-mcp-tools', { detail: [] }))
+      window.dispatchEvent(new CustomEvent('dockyard-mcp-online', { detail: [] }))
     }
     window.addEventListener('pagehide', closeAll)
     return () => {
@@ -137,17 +143,24 @@ export function useConnections(servers: Server[], context: McpContext) {
     }))
   }, [connections, servers])
   useEffect(() => {
-    if (!sessions.current.size) return
-    const timer = window.setInterval(() => {
-      for (const [serverId, id] of sessions.current) {
-        if (connections[serverId]?.status !== 'ready') continue
+    const previous = previousView.current
+    previousView.current = view
+    const watched = [...sessions.current].filter(([serverId]) =>
+      connections[serverId]?.status === 'ready' && (view !== 'hidden' || sharing || retries.current.has(serverId)))
+    if (!watched.length) return
+    const check = () => {
+      for (const [serverId, id] of watched) {
+        if (sessions.current.get(serverId) !== id) continue
         void status(id).then(connected => {
           if (!connected) lost(serverId, id, '服务已断开')
         })
       }
-    }, 5000)
+    }
+    if (previous !== view && (previous === 'hidden' || view === 'active')) check()
+    const slow = view === 'inactive' && !sharing && !retries.current.size
+    const timer = window.setInterval(check, slow ? 15000 : 5000)
     return () => window.clearInterval(timer)
-  }, [connections])
+  }, [connections, view, sharing])
 
   const discover = async (serverId: string, id: string, identity: Identity) => {
     change(serverId, id, { busy: 'refresh', message: undefined })

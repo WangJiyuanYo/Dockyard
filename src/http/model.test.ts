@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  describeFailure, emptyPair, newRequest, prepareRequest, protectResponse, savedTemplate,
+  describeFailure, displayResponse, duplicateRequest, emptyPair, newRequest, prepareRequest, protectResponse, requestScope, savedTemplate,
   type Method, type SavedRequest,
 } from './model'
 
@@ -140,5 +140,80 @@ describe('HTTP 输入和诊断', () => {
       expect(typeof describeFailure(error)).toBe('string')
     }
     expect(describeFailure('timeout')).toContain('超时')
+    for (const code of ['tls', 'dns', 'profileMissing', 'profileScope', 'profileInvalid', 'profileStorage']) {
+      expect(describeFailure(code)).toContain(code)
+      expect(describeFailure(`${code}: hidden`)).not.toContain('hidden')
+    }
+  })
+})
+
+describe('按项目和环境复用 HTTP 请求', () => {
+  const local = {
+    id: 'local-profile', baseUrl: 'https://api.test/root/v1/', hasToken: true,
+    headers: [{ name: 'X-Tenant', enabled: true }],
+  }
+  const context = { ...project, httpProfiles: { Local: local, Production: { ...local, id: 'prod', baseUrl: 'https://api.prod/v2' } } }
+
+  it('相对地址按当前环境拼接前缀，保留原模板、查询顺序和请求自带的头', () => {
+    const draft = request({ url: '/api/${env.name}?first=${env.TERM}', query: [pair('a', 'b')], headers: [pair('x-tenant', 'override')] })
+    expect(savedTemplate(draft, context)).toEqual(draft)
+    const sent = prepareRequest(draft, context, 'attempt')
+    expect(sent.url).toBe(`https://api.test/root/v1/api/Local?first=${encodeURIComponent(project.variables.Local.TERM)}&a=b`)
+    expect(sent).toMatchObject({ projectId: project.id, profileId: local.id, headers: [['x-tenant', 'override']] })
+    expect(sent).not.toHaveProperty('httpProfiles')
+    const prod = prepareRequest({ ...draft, url: '/api' }, { ...context, env: 'Production' }, 'other')
+    expect(prod).toMatchObject({ url: 'https://api.prod/v2/api?a=b', environment: 'Production', profileId: 'prod' })
+  })
+
+  it('绝对地址按展开后的协议、主机及有效端口决定继承，无配置仍可发送', () => {
+    for (const url of ['https://API.test:443/outside', '/api']) {
+      expect(requestScope(url, context)).toBe('same')
+      expect(prepareRequest(request({ url }), context, 'same').profileId).toBe(local.id)
+    }
+    for (const url of ['http://api.test', 'https://api.test:444', 'https://api.test.attacker.test/', '${env.BASE}/api']) {
+      expect(requestScope(url, context)).toBe('cross')
+      expect(prepareRequest(request({ url }), context, 'cross')).not.toHaveProperty('profileId')
+    }
+    expect(prepareRequest(request(), project, 'plain')).toMatchObject({ projectId: project.id })
+    expect(prepareRequest(request(), project, 'plain')).not.toHaveProperty('profileId')
+  })
+
+  it('停用继承后保存与复制均保留开关，相对路径仍使用 Base URL', () => {
+    const saved = savedTemplate(request({ url: '/api', query: [pair('q', 'v')], inheritProfile: false }), context)
+    const copy = duplicateRequest(saved, 'copy')
+    expect(copy).toMatchObject({ id: 'copy', inheritProfile: false, url: '/api' })
+    expect(copy.name).toContain('副本')
+    copy.query[0].value = 'new'
+    expect(saved.query[0].value).toBe('v')
+    expect(prepareRequest(saved, context, 'send').url).toBe('https://api.test/root/v1/api?q=v')
+    expect(prepareRequest(saved, context, 'send')).not.toHaveProperty('profileId')
+    expect(prepareRequest({ ...copy, url: 'https://api.test/' }, context, 'copy')).not.toHaveProperty('profileId')
+  })
+
+  it.each(['//other.test', '/\\other.test', '/api#fragment', '/../outside', '/%2e%2e/escape', '/bad path'])(
+    '拒绝歧义路径和跳出路径前缀的地址 %#', url => {
+      expect(requestScope(url, context)).toBe('invalid')
+      expect(() => prepareRequest(request({ url }), context, 'bad')).toThrow(/地址/)
+      expect(() => savedTemplate(request({ url }), context)).toThrow(/地址/)
+    })
+
+  it('请求头、查询参数回显和敏感响应头不会进入诊断或可复制响应头', () => {
+    const sent = prepareRequest(request({ url: '/api?token=one-off', headers: [pair('Authorization', 'Bearer other-credential')] }), context, 'echo')
+    const result = displayResponse({
+      status: 401, reason: 'Unauthorized', body: '{"message":"one-off"}', size: 21, lossy: false, elapsedMs: 3,
+      headers: [['x-request-id', 'other-credential'], ['set-cookie', 'private'], ['x-safe', 'yes']],
+    }, context, sent)
+    expect(result.concealed).toBe(true)
+    expect(result.headers).toEqual([['x-request-id', '••••••'], ['set-cookie', '••••••'], ['x-safe', 'yes']])
+  })
+
+  it.each(['{"login":{"token":"one-off"}}', 'user=demo&api_key=one-off'])('隐藏换字段名或转义后回显的请求体凭证 %#', body => {
+    const sent = prepareRequest(request({ url: '/login', method: 'POST', bodyType: 'text', body }), context, 'login')
+    const result = displayResponse({
+      status: 400, reason: 'Bad Request', size: 36, elapsedMs: 4, lossy: false,
+      body: '{"message":"one-\\u006fff"}', headers: [['X-Trace-Id', 'one-off']],
+    }, context, sent)
+    expect(result.concealed).toBe(true)
+    expect(result.headers).toEqual([['X-Trace-Id', '••••••']])
   })
 })

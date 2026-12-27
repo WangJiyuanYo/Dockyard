@@ -26,6 +26,9 @@ const connectionsOnly = process.argv.includes('--connections') || ssh
 const versions = process.argv.includes('--versions')
 const operations = process.argv.includes('--operations')
 const agents = process.argv.includes('--agents')
+const http = process.argv.includes('--http')
+assert(!http || process.argv.length === 3, 'HTTP 与工具箱专项需要独立运行')
+const sensitive = agents || http
 assert(!agents || (process.argv.includes('--dialogs') && process.argv.slice(2).every(flag => ['--agents', '--dialogs'].includes(flag))),
   'UI30 需要单独运行 --dialogs --agents')
 assert(!ssh || (dialogs && !versions && !operations), 'UI26–UI29 需要单独运行 --ssh --dialogs')
@@ -38,6 +41,7 @@ async function report(status, error) {
   const failure = error ? String(error.message ?? error).slice(0, 1200) : undefined
   const data = JSON.stringify({ started, status, dialogs, versions, operations, ssh, agents: agents || undefined, metrics, results, failure }, null, 2)
   if (agents) return writeFile(resolve(output, 'desktop-agents.json'), data)
+  if (http) return writeFile(resolve(output, 'desktop-http.json'), data)
   await writeFile(resolve(output, 'desktop-results.json'), data)
   const suite = ssh ? 'ssh' : operations ? 'operations' : versions ? 'versions' : connectionsOnly ? 'connections' : 'full'
   await writeFile(resolve(output, `desktop-${suite}.json`), data)
@@ -59,14 +63,14 @@ await report('running')
 const screenshot = (page, name, mask = []) => page.screenshot({ scale: 'css', path: resolve(output, `${name}.png`), mask })
 const ipc = (page, command, args) => page.evaluate(([cmd, data]) => window.__TAURI_INTERNALS__.invoke(cmd, data), [command, args])
 
-async function run(check, kubeEnv = kubeQaEnv) {
+async function run(check, kubeEnv = kubeQaEnv, args = []) {
   const socket = createServer()
   socket.listen(0, '127.0.0.1')
   await once(socket, 'listening')
   const port = socket.address().port
   socket.close()
   const start = Date.now()
-  const child = spawn(executable, [], {
+  const child = spawn(executable, args, {
     windowsHide: true,
     env: { ...process.env, ...kubeEnv, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1` },
   })
@@ -85,8 +89,8 @@ async function run(check, kubeEnv = kubeQaEnv) {
     }
     assert(page, '找不到本地 WebView2 页面')
     page.setDefaultTimeout(6500)
-    page.on('pageerror', error => errors.push(agents ? 'pageerror' : error.message))
-    page.on('console', message => { if (message.type() === 'error') errors.push(agents ? 'console' : message.text().slice(0, 300)) })
+    page.on('pageerror', error => errors.push(sensitive ? 'pageerror' : error.message))
+    page.on('console', message => { if (message.type() === 'error') errors.push(sensitive ? 'console' : message.text().slice(0, 300)) })
     await page.locator('.dy-rail').waitFor()
     assert.equal(await ipc(page, 'plugin:app|identifier'), 'dev.dockyard.workbench.qa')
     await delay(150)
@@ -99,7 +103,7 @@ async function run(check, kubeEnv = kubeQaEnv) {
     const result = await Promise.race([exit, delay(6000, null, { ref: false })])
     assert(result, '关闭窗口超时')
   } catch (error) {
-    if (agents) throw error
+    if (sensitive) throw error
     await report('failed', error)
     if (page && !page.isClosed()) {
       await screenshot(page, 'failure').catch(() => {})
@@ -131,7 +135,7 @@ async function resetProjects(page, beforeImport) {
   await page.locator('.dy-dashboard').waitFor()
 }
 
-if (!agents) await run(async (page, pid) => {
+if (!sensitive) await run(async (page, pid) => {
   const cancel = dialogs ? async trigger => {
     await Promise.all([trigger(), promisify(execFile)('pwsh.exe', ['-NoProfile', '-File', 'scripts/cancel-dialog.ps1', String(pid)], { windowsHide: true, timeout: 18000 })])
   } : undefined
@@ -209,7 +213,7 @@ if (!agents) await run(async (page, pid) => {
   await dialog.getByText('仅恢复工作台').click()
   assert.equal(await task.inputValue(), '验证工作现场与工具切换')
 })
-if (!agents && !connectionsOnly) await run(async page => {
+if (!sensitive && !connectionsOnly) await run(async page => {
   await page.locator('.dy-dashboard').waitFor()
   assert.equal(await page.getByPlaceholder('正在处理什么？').inputValue(), '验证工作现场与工具切换')
   await page.keyboard.press('Control+2')
@@ -225,6 +229,10 @@ if (!agents && !connectionsOnly) await run(async page => {
   if (process.env.DOCKYARD_QA_HOLD) await delay(Number(process.env.DOCKYARD_QA_HOLD))
 })
 try {
+  if (http) {
+    const { verifyHttpProfiles } = await import('./http-desktop.mjs')
+    await verifyHttpProfiles({ run, step, ipc, screenshot, resetProjects, phase: name => { agentPhase = name } })
+  }
   if (agents) {
     const { verifyAgents } = await import('./agent-desktop.mjs')
     await step('UI30 常驻 Agent 固定令牌、项目隔离、启停、编辑、轮换与删除', async () => {
@@ -251,8 +259,8 @@ try {
   }
   if (!agents) await step('UI16 无未捕获异常或 WebView 控制台错误', async () => assert.deepEqual(errors, []))
 } catch (error) {
-  const location = agents && error?.stack?.match(/\b(?:agent-)?desktop\.mjs:\d{1,5}:\d{1,4}\b/)?.[0]
-  const failure = agents ? new Error(`UI30 失败（${agentPhase}）${location ? ` scripts/${location}` : ''}`) : error
+  const location = sensitive && error?.stack?.match(/\b(?:(?:agent|http)-)?desktop\.mjs:\d{1,5}:\d{1,4}\b/)?.[0]
+  const failure = sensitive ? new Error(`${http ? 'HTTP 专项' : 'UI30'}失败（${agentPhase}）${location ? ` scripts/${location}` : ''}`) : error
   await report('failed', failure)
   throw failure
 }

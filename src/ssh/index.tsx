@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { CircleStop, Clock3, Fingerprint, RefreshCw, Share2, TriangleAlert, Unplug } from 'lucide-react'
 import type { Project } from '../model'
 import { openMcp } from '../store'
@@ -84,7 +84,7 @@ export function Panel({ project, active, ssh }: Props & { ssh: Ssh }) {
       {online ? <>
         <Identity ssh={ssh} />
         <Messages ssh={ssh} />
-        {inventory ? <InventoryPanel data={inventory} checkedAt={ssh.session.checkedAt} /> : phase === 'checking' &&
+        {inventory ? <InventoryPanel active={active} data={inventory} checkedAt={ssh.session.checkedAt} /> : phase === 'checking' &&
           <p className="ssh-empty muted" role="status">正在检查 Java 进程和 Docker 容器…</p>}
       </> : active && <div className="ssh-login stack">
         <Profiles ssh={ssh} />
@@ -95,7 +95,7 @@ export function Panel({ project, active, ssh }: Props & { ssh: Ssh }) {
   </section>
 }
 
-export default function SshWorkspace({ project, active }: Props) {
+export default memo(function SshWorkspace({ project, active }: Props) {
   const ssh = useSsh(project, active)
   return <Panel project={project} active={active} ssh={ssh} />
-}
+})

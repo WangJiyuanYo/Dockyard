@@ -9,7 +9,9 @@ import { closeTab, initialWorkspace, openTool } from './tabs'
 
 describe('工具注册、检索和标签', () => {
   it('公开轻量元数据，每个入口都能加载', async () => {
-    expect(tools).toHaveLength(10)
+    expect(tools.map(tool => tool.id)).toEqual(expect.arrayContaining([
+      'json', 'json-path', 'json-diff', 'yaml', 'base64', 'url', 'jwt', 'timestamp', 'uuid', 'hash', 'regex', 'diff',
+    ]))
     expect(new Set(tools.map(tool => tool.id)).size).toBe(tools.length)
     for (const tool of tools) {
       expect(tool).not.toHaveProperty('load')
@@ -27,6 +29,8 @@ describe('工具注册、检索和标签', () => {
   it('支持多个关键词和收藏优先，搜索不改变注册顺序', () => {
     expect(searchTools(' JsON  转换 ', []).map(tool => tool.id)).toEqual(['yaml'])
     expect(searchTools('编码', ['url']).map(tool => tool.id)).toEqual(['url', 'base64'])
+    expect(searchTools('token 过期', []).map(tool => tool.id)).toEqual(['jwt'])
+    expect(searchTools('jsonpath 数组', []).map(tool => tool.id)).toEqual(['json-path'])
     expect(searchTools('不存在', [])).toEqual([])
     expect(tools[0].id).toBe('json')
   })

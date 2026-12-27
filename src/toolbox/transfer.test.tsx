@@ -43,6 +43,16 @@ describe('智能识别与传递', () => {
     expect(await renderTarget(input, yaml)).toContain('aria-label="YAML">- 1\n- 2\n</pre>')
   })
 
+  it('JSON 路径接收原文，默认从根节点提取且保留大整数', async () => {
+    const input = ' [9007199254740993] '
+    const target = recognize(input).find(tool => tool.id === 'json-path')
+    expect(target).toBeDefined()
+    const panel = await renderTarget(input, target)
+    expect(panel).toContain('aria-label="JSON 路径"')
+    expect(panel).toContain(`aria-label="原始 JSON">${input}</pre>`)
+    expect(panel).toContain('aria-label="提取结果">[\n  9007199254740993\n]</pre>')
+  })
+
   it.each([
     [' 1700000000\n', 's', '2023-11-14T22:13:20.000Z'],
     ['1700000000123', 'ms', '2023-11-14T22:13:20.123Z'],

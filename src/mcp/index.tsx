@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bookmark, Bot, Boxes, Braces, ChevronRight, CircleStop, Copy, Download, FileText, Globe, History,
   Link2, LoaderCircle, MessageSquareText, Pencil, Pin, Play, Plug, Plus, RefreshCw, Search,
   Server as ServerIcon, Share2, Star, Terminal, Trash2, Unplug, Upload, Wrench,
 } from 'lucide-react'
 import { confirmAction, exportText, importJson, notify } from '../bridge'
+import { useDocumentVisible } from '../visibility'
 import { describeError, exportServers, importServers, newServer, uid } from './config'
 import { useConnections } from './connections'
 import { useSharing } from './useSharing'
@@ -39,17 +40,19 @@ function SearchBox({ query, change, hint }: { query: string; change: (value: str
 function Workspace(props: McpProps) {
   const { data, update, context, openRequest, active } = props
   const projectId = context.projectId
+  const view = !useDocumentVisible() ? 'hidden' : active ? 'active' : 'inactive'
+  const foreground = view === 'active'
   const servers = useMemo(() => data.servers.filter(server => inProject(data, server.id, projectId)),
     [data.servers, data.bindings, projectId])
-  const { connections, connect, disconnect, request, discover } = useConnections(servers, context)
+  const { connections, connect, disconnect, request, discover } = useConnections(servers, context, view)
   const [serverId, setServerId] = useState(servers[0]?.id)
   const [selectedSection, setSection] = useState<keyof typeof sections>('services')
   const [seen, markSeen] = useState<number>()
   const pendingRequest = active && openRequest?.seq !== seen ? openRequest : null
   const section = pendingRequest ? requestedTab(pendingRequest.id) ?? 'services' : selectedSection
   const publishing = section === 'share' || section === 'agents'
-  const sharing = useSharing(context, servers, connections, active && publishing)
-  const agents = useAgents(active && section === 'agents')
+  const sharing = useSharing(context, servers, connections, foreground && publishing)
+  const agents = useAgents(foreground && section === 'agents')
   const [edit, setEdit] = useState<Server>()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('')
@@ -167,10 +170,12 @@ function Workspace(props: McpProps) {
     setSelected({ serverId: server.id, kind, key: itemKey(kind, item), seq: ++serial.current })
   }
   const add = (transport: Server['transport']) => setEdit(newServer(transport))
-  const filtered = visible.filter(item => (!tag || item.tags.includes(tag)) && matches(query, item.name, item.transport, ...item.tags))
-    .sort((left, right) => Number(data.favorites.includes(right.id)) - Number(data.favorites.includes(left.id)))
+  const showServices = foreground && section === 'services'
+  const filtered = showServices ? visible.filter(item => (!tag || item.tags.includes(tag)) && matches(query, item.name, item.transport, ...item.tags))
+    .sort((left, right) => Number(data.favorites.includes(right.id)) - Number(data.favorites.includes(left.id))) : []
   const tags = [...new Set(visible.flatMap(item => item.tags))]
-  const list = catalog[kind].filter(item => matches(filter, item.name, item.description, item.title, itemKey(kind, item)))
+  const list = showServices
+    ? catalog[kind].filter(item => matches(filter, item.name, item.description, item.title, itemKey(kind, item))) : []
   const isBound = !!server && data.bindings[server.id]?.length > 0
   const allowed = !!server && inProject(data, server.id, projectId)
   const noEntries = <p className="mh-empty muted">没有符合条件的记录</p>
@@ -249,7 +254,7 @@ function Workspace(props: McpProps) {
           </div>}
           {ready && <>
             <details><summary><span className="mh-good">已连接</span> {connection.identity?.serverInfo?.name} {connection.identity?.serverInfo?.version} · {connection.identity?.protocolVersion}</summary>
-              <pre>{JSON.stringify(connection.identity, null, 2)}</pre></details>
+              {foreground && <pre>{JSON.stringify(connection.identity, null, 2)}</pre>}</details>
             <div className="mh-tabs">{kinds.map(type => {
               const Icon = kindIcons[type]
               return <button key={type} aria-pressed={kind === type} onClick={() => { setKind(type); setSelected(undefined); setFilter('') }}>
@@ -270,14 +275,14 @@ function Workspace(props: McpProps) {
                 })}
                 {!list.length && !connection.busy && <p className="muted mh-empty">{filter ? '无匹配项' : `未发现${kindLabels[kind]}`}</p>}
               </div>
-              {target && current && <Invocation {...props} key={`${connection.id}-${target.seq}`} item={current} target={target}
+              {target && current && <Invocation {...props} active={foreground} key={`${connection.id}-${target.seq}`} item={current} target={target}
                 request={value => request(server.id, value)} busy={!!connection.busy} favorite={favorite} stop={() => void disconnect(server.id)} />}
               {target && !current && !connection.busy && <p className="muted">服务未返回该能力，请刷新后重试。</p>}
             </div>
           </>}
         </main>}
       </div>}
-    </> : <section className="mh-records stack">
+    </> : foreground && <section className="mh-records stack">
       <div className="row mh-wrap"><SearchBox query={query} change={setQuery} hint={`搜索${sections[section]}`} />
         {section === 'history' && !!history.length && <button onClick={async () => {
           if (await confirmAction('清空当前项目的 MCP 调用历史？')) update(old => ({ ...old, history: old.history.filter(entry => entry.projectId !== projectId) }))
@@ -320,7 +325,7 @@ function Workspace(props: McpProps) {
   </div>
 }
 
-export default function McpHub(props: McpProps) {
+export default memo(function McpHub(props: McpProps) {
   const { projectId, env } = props.context
   return <Workspace key={JSON.stringify([projectId, env])} {...props} />
-}
+})

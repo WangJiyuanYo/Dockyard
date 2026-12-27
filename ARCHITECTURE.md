@@ -17,6 +17,8 @@ React 负责可视状态和工具交互，Zustand 协调项目、历史与窗口
 
 ## 模块与调用方向
 
+`visibility.ts` 合并浏览器可见性和 Rust 发出的 `dockyard-tray` 事件。即使 WebView2 仍报告可见，收起到托盘后也暂停非必要轮询、合并项目变更，恢复时刷新。运行中心没有活动任务时不连续请求状态，有任务时前台每 600 ms、收起面板每 1.5 秒、隐藏窗口每 5 秒同步。隐藏的日志视图释放前端副本，回到面板后从 Rust 的限量日志重建，保留清屏位置和筛选条件。常驻 MCP 的查询与授权由 Rust 独立处理。
+
 | 所属层 | 模块 | 职责 |
 | --- | --- | --- |
 | React | `App.tsx`、`Shell.tsx` | 页面切换、可调整面板、窗口事件、延迟挂载 |
@@ -102,6 +104,7 @@ React 负责可视状态和工具交互，Zustand 协调项目、历史与窗口
 
 ### 常驻 Agent 的权限和生命周期
 
+- `--tray` 启动时暂不创建窗口。Rust 从 DPAPI 工作区解出项目索引，只保留当前项目、ID、名称、路径、环境与技术栈。通过同一 `OnceCell` 恢复启用的端点。没有可用配置、任一启用端口启动失败或无法显示图标时回到桌面。托盘点击和无参数的第二次启动按需创建首个 WebView，继续使用原有监听。无窗口时退出只需撤销监听。
 - 工作区加载后，`agent_sync` 只同步选中项目 ID 及各项目的 ID、根目录、名称、环境、技术栈。主窗口立即请求 `agent_list`，Rust 通过 `OnceCell` 初始化常驻服务。后续切换项目更新同一份索引，无需重新绑定端口。
 - `store.rs` 以当前用户 DPAPI 保护整个 `mcp-agents.bin`，令牌与授权项目路径均在密文内。同目录临时文件同步落盘后原子替换。不存在配置时从空集合开始，密文损坏时拒绝加载和写入。`agent_list`、工作区 JSON、调用记录和日志均不包含令牌，`agent_token` 只向主窗口的复制操作提供凭据。
 - `runtime.rs` 为每个 Agent 创建独立的回环监听、凭据、并发限制、最近 30 条内存记录和取消信号。保存、轮换和删除经原生确认。写入成功后才更新对应监听，旧请求随其取消，短时重试端口释放。单端口冲突显示在该 Agent 上，其他监听继续工作。
@@ -122,6 +125,8 @@ React 负责可视状态和工具交互，Zustand 协调项目、历史与窗口
 
 ## 联调模块
 
+- `http_save_profile` 只接受主窗口的输入。`http_client/profiles.rs` 检查字段与总大小，将随机 ID、项目 UUID、环境、规范化目标源、公共头及令牌组成独立 DPAPI 密文。编辑时仅允许复用相同项目、环境、源和名称下的值。前端拿到 Base URL、配置 ID、头名称、启用标记和是否有令牌。`save_state` 在同一事务内写入工作区与独立密文，并回收替换、移除或已删项目的旧记录。
+- `http_send` 先构造受限请求，随后按配置 ID 解密、重新核对范围并按名称合并。跨源、错误环境、已回收 ID 都不能读取对应凭据。用户显式请求头优先。合并后仍限制行数和字节数，检查方法覆盖头并执行原生确认。已识别的凭据回显在返回 WebView 前遮盖。响应仅留在当前编辑页。
 - `list_ports` 在阻塞线程读取 IPv4/IPv6 的 TCP 监听和 UDP 绑定。进程表提供名称，`IsProcessInJob` 识别任务树。前端确认释放后复查新快照，调用 `runner_stop` 时只传任务 ID。
 - 主窗口的 `terminate_port_process` 接收完整端口绑定、PID、进程名和创建时间。Rust 复查端口归属、Job 归属、Windows 登录身份、关键进程标记和实际程序路径，用原生对话框单独确认。确认后复查绑定与身份，沿用同一进程句柄执行 `TerminateProcess`，等待退出最多 3 秒。禁止并发弹出多个结束确认框。该接口不接受任意 PID、命令行或跳过授权的选项。
 - `http_send` 在 Rust 校验地址、方法、头字段、载荷和超时。每次请求以 ID 登记一次性取消通道。`http_cancel` 可中断等待授权或传输。原生 TLS 校验证书，禁用跳转、代理与自动重试，响应按块限量读取，网络错误映射为固定代码。前端检查请求 ID，丢弃离页或切换环境后的过期结果。未扩大 WebView 的 `connect-src` 权限。
@@ -135,6 +140,8 @@ CREATE TABLE IF NOT EXISTS state (
   payload BLOB NOT NULL,
   updated INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS ssh_credentials (id TEXT PRIMARY KEY NOT NULL, payload BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS http_profiles (id TEXT PRIMARY KEY NOT NULL, payload BLOB NOT NULL);
 ```
 
 `payload` 解密后是 `Data` 第 1 版，包含 `current`、`projects`、`runner`、`mcp`、界面偏好与最近使用的操作 ID。`projects[].work` 是可编辑现场。`projects[].snapshots[]` 保存独立快照。`runner.scripts` 及 `runner.history` 通过 `projectId` 关联，`mcp.bindings` 将服务 ID 映射到项目集合。会话句柄、原始响应、命令输出和工具箱草稿不持久化。

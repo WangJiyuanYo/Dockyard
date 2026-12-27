@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { BookmarkPlus, CheckCircle2, Copy, Download, FileJson, Play, RotateCcw, Star, X, XCircle } from 'lucide-react'
 import Markdown from 'react-markdown'
 import { copy, exportText, notify } from '../bridge'
@@ -32,29 +32,51 @@ function Content({ value }: { value: unknown }) {
   return <Markdown skipHtml components={{ a: ({ children }) => <span>{children}</span>, img: ({ alt }) => <span>{alt}</span> }}>{value.text}</Markdown>
 }
 
-function Output({ response }: { response: Response }) {
+const Output = memo(function Output({ response, active }: { response: Response; active: boolean }) {
   const [mode, setMode] = useState('预览')
   const [query, search] = useState('')
+  if (!active) return null
+  return <Result response={response} mode={mode} setMode={setMode} query={query} search={search} />
+})
+
+function Result({ response, mode, setMode, query, search }: {
+  response: Response; mode: string; setMode: (mode: string) => void; query: string; search: (query: string) => void
+}) {
   const output = response.value
-  const structured = useMemo(() => responseData(output), [output])
+  const structuredMode = mode === '树形' || mode === '表格'
+  const value = useMemo(() => structuredMode ? responseData(output) : output, [output, structuredMode])
   const blocks = isObject(output) ? output.content ?? output.contents ?? output.messages : null
-  const plain = useMemo(() => Array.isArray(blocks) ? blocks.map(block => block?.text ?? block?.content?.text ?? block?.resource?.text ?? pretty(block)).join('\n\n') : '', [blocks])
-  const raw = useMemo(() => pretty(output), [output])
-  const text = mode === '纯文本' && plain ? plain : mode === '树形' || mode === '表格' ? pretty(structured) : raw
-  const matches = query ? text.split('\n').filter(line => line.toLowerCase().includes(query.toLowerCase())).slice(0, 200).map(line => line.slice(0, 2000)) : []
+  const preview = mode === '预览' && Array.isArray(blocks)
+  const needsText = !!query || !(preview || structuredMode)
+  const text = useMemo(() => {
+    if (!needsText) return ''
+    if (mode === '纯文本' && Array.isArray(blocks)) {
+      const plain = blocks.map(block => block?.text ?? block?.content?.text ?? block?.resource?.text ?? pretty(block)).join('\n\n')
+      if (plain) return plain
+    }
+    return pretty(value)
+  }, [needsText, mode, blocks, value])
+  const matches: string[] = []
+  if (query) {
+    const needle = query.toLowerCase()
+    for (const line of text.split('\n')) {
+      if (line.toLowerCase().includes(needle)) matches.push(line.slice(0, 2000))
+      if (matches.length === 200) break
+    }
+  }
   return <div className="mh-output stack" aria-live="polite">
     <div className="row mh-wrap">
       <strong className={response.ok ? 'mh-good row' : 'mh-error row'}>{response.ok ? <CheckCircle2 /> : <XCircle />}{response.ok ? '执行成功' : '执行失败'}</strong>
       <span className="muted grow mono">{response.duration} ms</span>
       <div className="mh-segment">{['预览', '树形', '表格', '纯文本', '原始 JSON'].map(tab =>
         <button key={tab} aria-pressed={tab === mode} onClick={() => setMode(tab)}>{tab}</button>)}</div>
-      <button title="复制当前内容" onClick={() => copy(text)}><Copy /></button>
-      <button title="导出完整结果" onClick={() => exportText(`mcp-${response.time}.json`, raw).catch(error => notify(describeError(error)))}><Download /></button>
+      <button title="复制当前内容" onClick={() => copy(needsText ? text : pretty(value))}><Copy /></button>
+      <button title="导出完整结果" onClick={() => exportText(`mcp-${response.time}.json`, pretty(output)).catch(error => notify(describeError(error)))}><Download /></button>
     </div>
     <input type="search" placeholder="搜索响应内容，最多显示 200 行" value={query} onChange={event => search(event.target.value)} />
     <div className="mh-result">
-      {query ? <pre>{matches.join('\n') || '没有匹配内容'}</pre> : mode === '树形' ? <JsonTree value={structured} /> :
-        mode === '表格' ? <ResultTable value={structured} /> : mode === '预览' && Array.isArray(blocks) ? <>
+      {query ? <pre>{matches.join('\n') || '没有匹配内容'}</pre> : mode === '树形' ? <JsonTree value={value} /> :
+        mode === '表格' ? <ResultTable value={value} /> : preview ? <>
         {blocks.slice(0, 200).map((block, index) => <Content key={index} value={block} />)}
         {blocks.length > 200 && <small>仅预览前 200 个内容块，可导出完整结果</small>}
         {isObject(output) && output.structuredContent !== undefined && <><h4>结构化结果</h4><pre>{pretty(output.structuredContent)}</pre></>}
@@ -131,7 +153,7 @@ function Field({ name, definition, value, set, depth = 0 }: {
 
 export type Selection = Target & { input?: string; seq: number }
 
-export default function Invocation({ item, target, context, data, update, request, stop, favorite, busy }: McpProps & {
+export default function Invocation({ item, target, context, data, update, request, stop, favorite, busy, active }: McpProps & {
   item: Item; target: Selection; request: (value: Json) => Promise<unknown>
   stop: () => void; favorite: (id: string) => void; busy: boolean
 }) {
@@ -140,6 +162,7 @@ export default function Invocation({ item, target, context, data, update, reques
   const fields = fieldsOf(schema)
   const [input, setInput] = useState(() => target.input ?? pretty(initialInput(schema)))
   const [raw, setRaw] = useState(!fields.length || !!target.input)
+  const [showSchema, setShowSchema] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState<Response>()
   const [name, setName] = useState<string>()
@@ -198,8 +221,10 @@ export default function Invocation({ item, target, context, data, update, reques
     } catch (error) { setError(describeError(error)) }
     finally { setChecking(false) }
   }
-  let values: Json = {}
-  try { values = parseObject(input) } catch {}
+  const values = useMemo<Json>(() => {
+    if (raw) return {}
+    try { return parseObject(input) } catch { return {} }
+  }, [input, raw])
   return <article className="mh-invoke stack">
     <div className="row"><div className="grow">
       <h3>{item.title || item.name}</h3>
@@ -209,8 +234,11 @@ export default function Invocation({ item, target, context, data, update, reques
     {item.description && <p className="muted">{item.description}</p>}
     {(item.uri || item.uriTemplate) && <code>{target.key}</code>}
     {item.annotations?.destructiveHint && <p className="mh-warning">服务声明此操作可能修改或删除数据，请先检查输入。</p>}
-    {kind === 'tool' && <details><summary><FileJson size={14} /> JSON Schema</summary>
-      <pre>{pretty(schema)}</pre>{item.outputSchema && <><h4>输出 Schema</h4><pre>{pretty(item.outputSchema)}</pre></>}</details>}
+    {kind === 'tool' && <details onToggle={event => setShowSchema(event.currentTarget.open)}>
+      <summary><FileJson size={14} /> JSON Schema</summary>
+      {active && showSchema && <pre>{pretty(schema)}</pre>}
+      {active && showSchema && item.outputSchema && <><h4>输出 Schema</h4><pre>{pretty(item.outputSchema)}</pre></>}
+    </details>}
     <form className="stack" onSubmit={event => { event.preventDefault(); void execute() }}>
       {kind !== 'resource' && <>
         <div className="row mh-wrap"><strong className="grow">请求参数</strong>
@@ -223,10 +251,7 @@ export default function Invocation({ item, target, context, data, update, reques
           : fields.map(({ name, definition, required }) => <div className="mh-fields" key={name}>
             <div className="row"><strong>{String(definition.title ?? name)}{required && <span className="mh-error"> *</span>}</strong>
               <small className="mono muted grow">{definition.title ? `${name} · ` : ''}{String(definition.type ?? 'JSON')}</small>
-              <button type="button" title="移除此参数" onClick={() => {
-                delete values[name]
-                setInput(pretty(values))
-              }}><X size={12} /></button></div>
+              <button type="button" title="移除此参数" onClick={() => setInput(pretty({ ...values, [name]: undefined }))}><X size={12} /></button></div>
             <Field name={name} definition={definition}
               value={Object.hasOwn(values, name) ? values[name] : undefined} set={value => setInput(pretty({ ...values, [name]: value }))} />
             {typeof definition.description === 'string' && <small className="muted">{definition.description}</small>}
@@ -243,7 +268,7 @@ export default function Invocation({ item, target, context, data, update, reques
       </div>
     </form>
     {error && <p role="alert">{error}</p>}
-    {result && <Output response={result} />}
+    {result && <Output response={result} active={active} />}
     {name !== undefined && <Dialog title="保存参数模板" close={() => setName(undefined)}>
       <form className="stack" onSubmit={event => { event.preventDefault(); save() }}>
         <label>模板名称<input autoFocus required maxLength={80} value={name} onChange={event => setName(event.target.value)} /></label>

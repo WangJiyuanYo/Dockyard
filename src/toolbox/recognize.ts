@@ -2,7 +2,7 @@ import { base64, urlCodec } from './encoding'
 import type { TimeUnit } from './generate'
 
 export type Target =
-  | { id: 'json' | 'yaml' | 'hash' }
+  | { id: 'json' | 'yaml' | 'json-path' | 'hash' }
   | { id: 'timestamp'; unit: TimeUnit }
   | { id: 'base64' | 'url'; decode: boolean; alternate: boolean }
 
@@ -37,7 +37,7 @@ export function recognize(text: string): Target[] {
   if (!value) return []
   if (/^-?\d{13}$/.test(value)) return [{ id: 'timestamp', unit: 'ms' }]
   if (/^-?\d{10}(\.\d{1,3})?$/.test(value)) return [{ id: 'timestamp', unit: 's' }]
-  if (isJson(text)) return [{ id: 'json' }, { id: 'yaml' }]
+  if (isJson(text)) return [{ id: 'json' }, { id: 'yaml' }, { id: 'json-path' }]
   const whole = /^[a-z][\w+.-]*:\/\//i.test(value)
   if (/%[\da-f]{2}/i.test(value)) {
     try {

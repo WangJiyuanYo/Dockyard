@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import {
   Activity, Box, Boxes, CircleStop, FileSearch, Layers, ListChecks, Network, Play, RefreshCw, Scaling,
   ScrollText, Server, Share2, SquareTerminal, TriangleAlert, Unplug, Workflow, X,
@@ -129,7 +129,7 @@ export function Workspace({ kube, connection, active, production }: WorkspacePro
               : <button className="primary" data-testid="kube-run" disabled={locked || !command.trim()}><Play size={14} />运行</button>}
           </form>
           <small className="kube-help"><code>{commandHint(command)}</code> · 可省略 kubectl 前缀，按 Enter 运行</small>
-          <Output key={busy ? 'pending' : 'result'} execution={execution} error={error} />
+          <Output key={busy ? 'pending' : 'result'} active={active} execution={execution} error={error} />
         </div>
         {active && dialog && <ActionDialog initial={dialog} target={target} cluster={context.cluster}
           production={production} close={() => setDialog(undefined)} submit={(value, immediately) => {
@@ -142,9 +142,9 @@ export function Workspace({ kube, connection, active, production }: WorkspacePro
   </>
 }
 
-export default function Kubernetes({ project, active }: Props) {
+export default memo(function Kubernetes({ project, active }: Props) {
   return <KubePanel key={`${project?.id}/${project?.env}`} project={project} active={active} />
-}
+})
 
 function KubePanel({ project, active }: Props) {
   const kube = useKube(project, active)

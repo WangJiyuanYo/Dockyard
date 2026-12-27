@@ -266,11 +266,13 @@ async function trayRoundTrip(page, ipc, check) {
   await field(page, 'background').click()
   await until(async () => !await visible())
   try {
+    await until(() => page.evaluate(() => document.documentElement.hasAttribute('data-tray')))
     await check()
   } finally {
     await promisify(execFile)(executable, [], { timeout: 8000, windowsHide: true })
     await until(visible)
   }
+  await until(() => page.evaluate(() => !document.documentElement.hasAttribute('data-tray') && !document.hidden))
   await page.getByTestId('agents-page').waitFor()
 }
 
@@ -304,6 +306,17 @@ async function capture(page, screenshot, first, second) {
   } finally {
     await page.setViewportSize(original ?? { width: 1360, height: 870 })
   }
+}
+
+async function probe(agent, token, pid, deniedProjectId) {
+  const script = fileURLToPath(new URL('./agent-probe.mjs', import.meta.url))
+  const run = promisify(execFile)(process.execPath, [script], { windowsHide: true, timeout: 30000 })
+  run.child.stdin.end(JSON.stringify({ url: endpoint(agent), port: agent.port, token, pid, deniedProjectId }))
+  const result = JSON.parse((await run).stdout)
+  assert(result.denied && result.unauthorized && result.pid === pid && result.port === agent.port)
+  const git = await promisify(execFile)('git', ['rev-parse', 'HEAD'], { windowsHide: true })
+  assert.equal(result.commit, git.stdout.trim())
+  return result
 }
 
 export async function verifyAgents({ run, ipc, screenshot, projectName, metrics, phase }) {
@@ -452,16 +465,31 @@ export async function verifyAgents({ run, ipc, screenshot, projectName, metrics,
     await renewed.workspace(alternate)
     await other.unauthorized(rotated)
     await other.workspace(primary, true)
+    phase('仅授权独立测试客户端读取主项目和端口')
+    await save(page, pid, second, [primary, alternate], [primary], true)
+    await other.denied('dockyard_workspace', { projectId: alternate.id })
   })
 
+  const { measureIdle } = await import('./measure.mjs')
   if (process.env.DOCKYARD_MEASURE) {
     phase('无调试器重启后核对两个 Agent 的进程归属并测量空闲开销')
-    const { measureIdle } = await import('./measure.mjs')
     metrics.agentIdle = await measureIdle(async pid => {
       await client(first, rotated).port(pid)
       await client(second, independent).port(pid)
     })
   }
+  phase('轻量托盘启动、独立 MCP 客户端和同进程恢复桌面')
+  metrics.trayOnlyIdle = await measureIdle(async (pid, restored) => {
+    await client(first, rotated).port(pid)
+    await client(first, rotated).workspace(alternate)
+    const api = client(second, independent)
+    await api.projects([primary], primary)
+    await api.workspace(primary, true)
+    await api.port(pid)
+    if (!restored && process.env.DOCKYARD_PROBE && !metrics.agentProbe) {
+      metrics.agentProbe = await probe(second, independent, pid, alternate.id)
+    }
+  }, { tray: true, seconds: process.env.DOCKYARD_MEASURE ? 10 : 2 })
 
   await desktop('重启后核对编辑、轮换与重新启用的持久性', async (page, pid) => {
     await verifyState(page, first)
@@ -483,4 +511,10 @@ export async function verifyAgents({ run, ipc, screenshot, projectName, metrics,
     await other.workspace(primary, true)
     await remove(page, pid, second)
   })
+  phase('无启用项的轻量启动回退到正常窗口')
+  await run(async page => {
+    await page.locator('.dy-dashboard').waitFor()
+    const items = await ipc(page, 'agent_list')
+    assert(items.every(item => !item.enabled && !item.running))
+  }, undefined, ['--tray'])
 }

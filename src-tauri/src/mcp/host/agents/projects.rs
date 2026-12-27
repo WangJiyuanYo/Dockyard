@@ -25,6 +25,22 @@ pub(crate) struct Project {
     stack: Vec<String>,
 }
 
+#[derive(Deserialize)]
+struct SavedWorkspace {
+    version: u32,
+    current: String,
+    projects: Vec<SavedProject>,
+}
+
+#[derive(Deserialize)]
+struct SavedProject {
+    id: Uuid,
+    name: String,
+    path: String,
+    env: String,
+    stack: Vec<String>,
+}
+
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 pub(super) struct Grant {
     pub id: Uuid,
@@ -41,6 +57,31 @@ struct Index {
 pub(super) struct Directory(Arc<RwLock<Index>>);
 
 impl Directory {
+    pub(super) fn restore(&self, payload: &str) -> Outcome<()> {
+        let data: SavedWorkspace = serde_json::from_str(payload).map_err(|_| DENIED)?;
+        if data.version != 1 {
+            return Err(DENIED.into());
+        }
+        let current = if data.current.is_empty() {
+            None
+        } else {
+            Some(Uuid::parse_str(&data.current).map_err(|_| DENIED)?)
+        };
+        let projects = data
+            .projects
+            .into_iter()
+            .map(|project| Project {
+                id: project.id,
+                name: project.name,
+                path: project.path,
+                env: project.env,
+                stack: project.stack,
+            })
+            .collect();
+        self.replace(current, projects)?;
+        Ok(())
+    }
+
     pub(super) fn replace(&self, current: Option<Uuid>, projects: Vec<Project>) -> Outcome<bool> {
         let mut index = self.0.write().map_err(|_| DENIED)?;
         let mut items = HashMap::new();

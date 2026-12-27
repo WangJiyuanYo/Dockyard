@@ -55,6 +55,7 @@ export default function AgentDetails(props: Props) {
         <span className={running ? 'mh-good' : 'muted'}>{running ? '运行中' : '已停止'}</span>
         <small>{enabled ? '随 Dockyard 启动' : '自启已关闭'}{running && enabled && ' · 停止时关闭自启'}</small>
       </div>
+      {running && enabled && <small>下次用 <code>Dockyard.exe --tray</code> 启动，仅运行 MCP，打开工作台时再加载界面。</small>}
       {error && <p role="alert">{publicText(error)}</p>}
     </header>
     <section className="agent-client">
