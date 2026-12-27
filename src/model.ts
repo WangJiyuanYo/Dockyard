@@ -32,6 +32,7 @@ export type Project = {
 export type Data = {
   version: 1; projects: Project[]; current: string; runner: RunnerData; mcp: McpData
   standaloneSsh?: SavedSsh
+  updates?: { autoCheck?: boolean; direct?: boolean; lastCheckedAt?: number; skippedVersion?: string }
   theme: 'dark' | 'light' | 'system'; favorites: string[]; recent: string[]
   layout: { left: number; right: number; bottom: number; projects: boolean; actions: boolean }
   openIde: boolean; openTerminal: boolean; openLinks: boolean; idea: string

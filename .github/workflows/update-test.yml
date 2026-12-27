@@ -1,0 +1,52 @@
+name: Windows 在线升级验证
+run-name: 验证已发布的 Dockyard · ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    if: github.ref == 'refs/heads/main'
+    name: 真实下载、验签、安装与重启
+    runs-on: windows-2025
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: 确认 GitHub 最新正式版本
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = node scripts/release-version.mjs
+          if ($LASTEXITCODE -ne 0) { throw '版本不一致' }
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" | ConvertFrom-Json
+          if ($release.tag_name -ne "v$version") { throw '请先发布当前版本' }
+          $portable = $release.assets | Where-Object name -eq "Dockyard_$version.exe"
+          if ($portable.digest -notmatch '^sha256:[a-f0-9]{64}$') { throw '缺少正式版摘要' }
+          "EXPECTED_DIGEST=$($portable.digest)" >> $env:GITHUB_ENV
+      - name: 安装测试依赖
+        run: npm ci --registry=https://registry.npmjs.org --replace-registry-host=always --no-audit --no-fund
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: src-tauri
+          save-if: 'false'
+      - name: 构建带更新功能的低版本 QA 程序
+        run: npm run tauri -- build --no-bundle --ci --config scripts/update-qa.conf.json -- --locked
+      - name: 在独立临时主机运行升级
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          New-Item -ItemType Directory -Path qa-output | Out-Null
+          Copy-Item -LiteralPath src-tauri/target/release/dockyard.exe -Destination qa-output/dockyard-qa.exe
+          node scripts/update-desktop.mjs --install
+          if ($LASTEXITCODE -ne 0) { throw '升级操作失败' }
+          $hash = (Get-FileHash -LiteralPath qa-output/dockyard-qa.exe -Algorithm SHA256).Hash
+          if ("sha256:$hash" -ne $env:EXPECTED_DIGEST) { throw '更新后的文件与 GitHub 正式版不一致' }

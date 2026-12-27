@@ -5,6 +5,7 @@ import { environments, initial, parseVariables, uid, type Project, type Resource
 import { current, editProject, launch, update, useStore } from './store'
 import { removeProject } from './Projects'
 import { Empty, Find, Heading, Modal, Title } from './ui'
+import { UpdatePanel } from './UpdatePanel'
 
 function PathField({ value, change, hint }: { value: string; change: (path: string) => void; hint: string }) {
   return <div className="row"><input className="grow mono" placeholder={hint} value={value} onChange={event => change(event.target.value)} />
@@ -67,6 +68,7 @@ export function Settings() {
         <button className="ml-auto" onClick={() => update({ layout: initial.layout })}>重置面板</button>
       </div>
     </section>
+    <UpdatePanel />
     {project && <ProjectSettings key={project.id} project={project} />}
     <section className="stack"><Heading title="全局打开方式" icon={FolderOpen} />
       <label>IntelliJ IDEA 路径<PathField value={data.idea} change={idea => update({ idea })} hint={String.raw`D:\Users\<当前用户>\PycharmProjects\IntelliJ IDEA\bin\idea64.exe`} /></label>

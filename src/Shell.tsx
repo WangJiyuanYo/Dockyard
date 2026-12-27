@@ -5,6 +5,7 @@ import { desktop } from './bridge'
 import { useSshTarget } from './ssh/target'
 import { environments, formatDate, pageKeys, type Project } from './model'
 import { current, editProject, flush, get, navigate, openMcp, palette, set, update, useStore } from './store'
+import { UpdateAvailable } from './UpdatePanel'
 import logo from '../mark.svg'
 
 export function togglePanel(side: 'projects' | 'actions') {
@@ -89,6 +90,7 @@ export function Statusbar() {
     {info?.git && <span className="row mono truncate"><GitBranch />{info.git.branch}</span>}
     <div className="grow" />
     {loading && <small>正在同步工作区…</small>}
+    <UpdateAvailable />
     <button onClick={() => void flush()} title="立即保存到本机" className={saved.includes('失败') ? 'danger' : ''}><Database />{saved}</button>
   </footer>
 }

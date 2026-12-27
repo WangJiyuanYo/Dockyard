@@ -5,6 +5,7 @@ import {
   Plus, RotateCw, Save, Search, Square, Star, Terminal, Trash2,
 } from 'lucide-react'
 import { confirmAction, notify, pickPath } from '../bridge'
+import { set } from '../store'
 import { useDocumentVisible } from '../visibility'
 import {
   appendRun, duration, inspectTemplate, prepare, protectHistory, sensitive, statusText, visibleScripts,
@@ -197,6 +198,7 @@ function Panel({ data, update, context, openRequest, active, tasks, fault, time 
     if (busy || !script.command.trim()) return
     if (!isTauri()) return notify('请在 Dockyard 桌面端运行命令')
     setBusy(true)
+    set(state => ({ startingRuns: state.startingRuns + 1 }))
     try {
       const request = prepare(script, context, inputs)
       const info = await invoke<Task | null>('runner_start', { request })
@@ -212,6 +214,7 @@ function Panel({ data, update, context, openRequest, active, tasks, fault, time 
     } catch (error) {
       fail(error)
     } finally {
+      set(state => ({ startingRuns: state.startingRuns - 1 }))
       setBusy(false)
     }
   }

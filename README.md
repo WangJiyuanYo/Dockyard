@@ -4,13 +4,13 @@ Windows 开发工作台。打开项目后，把当前任务、下一步、文件
 
 ## 第一次使用
 
-从 [GitHub Releases](https://github.com/WangJiyuanYo/Dockyard/releases/latest) 下载 Windows x64 版本。在 Assets 中选择以 `-setup.exe` 结尾的安装包，或直接运行另一个 `.exe`。升级前请先正常退出旧版，包括托盘中的实例。以下以 0.10.0 的本地发行目录为例。
+从 [GitHub Releases](https://github.com/WangJiyuanYo/Dockyard/releases/latest) 下载 Windows x64 版本。在 Assets 中选择以 `-setup.exe` 结尾的安装包，或直接运行另一个 `.exe`。0.10.0 及更早版本需要手动升级一次。手动升级前请正常退出旧版，包括托盘中的实例。以下以 0.11.0 的本地发行目录为例。
 
 | 用途 | 文件 |
 | --- | --- |
-| 免安装，双击启动 | `release/Dockyard_0.10.0.exe`，发行目录中的通用启动文件为 `release/Dockyard.exe` |
-| Windows x64 安装包 | `release/Dockyard_0.10.0_x64-setup.exe` |
-| 源码包 | `release/Dockyard_0.10.0_source.zip` |
+| 免安装，双击启动 | `release/Dockyard_0.11.0.exe`，发行目录中的通用启动文件为 `release/Dockyard.exe` |
+| Windows x64 安装包 | `release/Dockyard_0.11.0_x64-setup.exe` |
+| 源码包 | `release/Dockyard_0.11.0_source.zip` |
 
 自行构建的安装包位于 `src-tauri/target/release/bundle/nsis`，代码签名需另行处理。运行依赖 Windows WebView2，安装器可在缺失时引导下载。应用自身不需要 Node、Rust、Java。项目脚本、Git、编辑器与第三方 MCP 服务使用各自的本机工具。
 
@@ -22,6 +22,16 @@ Windows 开发工作台。打开项目后，把当前任务、下一步、文件
 6. 在「MCP 中心」导入 `examples/mcp/servers.json`。先按 `MCP.md` 核对服务配置再启用。示例在选择 Dockyard 源码目录为当前项目时可直接定位脚本。
 
 默认 IntelliJ IDEA 路径为 `D:\Users\<当前用户>\PycharmProjects\IntelliJ IDEA\bin\idea64.exe`，全局与项目级都能修改。检测到 Maven、Gradle 时优先 IDEA，其他项目默认 VS Code。Windows Terminal 不可用时打开系统命令提示符。
+
+## 0.11.0 应用更新
+
+按 `Ctrl+,` 打开「设置 → 应用更新」。正式版在启动约 8 秒后检查 GitHub 最新正式版，每 24 小时至多自动检查一次。可以关闭自动检查，或随时点「检查更新」。单独以 `--tray` 运行的 MCP 不会主动检查，打开桌面后才开始调度。
+
+- 点击状态栏的新版提示查看说明。「跳过此版」只隐藏当前版本提醒，手动检查仍能下载或撤销跳过。
+- 点击「下载更新」后可切换页面或取消下载。若网络代理能打开 GitHub 但下载失败，可勾选「GitHub 下载站直连」后重试，仅对 `release-assets.githubusercontent.com` 生效。
+- 安装前先保存临时草稿，停止任务和编排。点击「安装并重启」后，工作台将保存现场和偏好，再弹出原生确认框。取消安装时保留本次下载，退出应用后需要重新下载。
+- 安装版启动 NSIS 升级并重启。免安装版在原目录替换正在使用的文件，保留文件名，旧程序备份为 `原文件名.旧版本号.bak`。如果存在同名备份，请先移走。目录只读时可手动下载到可写目录。
+- 检查更新只访问 GitHub，不发送本地项目、凭据或工作现场。下载后和安装前都验证更新包签名与签名中的版本。Windows Authenticode 代码签名尚未配置。
 
 ## 0.10.0 日常联调
 
@@ -107,14 +117,14 @@ SSH 只读检查使用内置 Rust 客户端，Windows 无需另装 SSH 工具。
 
 1. 在仓库的 **Actions → Windows 构建与发布** 点击 **Run workflow**，选择 `main`。
 2. 只想试用时保持复选框未勾选。完成后进入本次运行，在页面底部 **Artifacts** 下载压缩包，保留 7 天。
-3. 要公开发布时，勾选「测试通过后公开发布到 GitHub Releases」，再点击 **Run workflow**。绿色通过后，打开 **Releases** 查看 `v版本号`、安装包、免安装版和 `SHA256SUMS.txt`。GitHub 也会提供对应提交的源代码归档。
+3. 要公开发布时，勾选「测试通过后公开发布到 GitHub Releases」，再点击 **Run workflow**。绿色通过后，打开 **Releases** 查看 `v版本号`、安装包、免安装版、`SHA256SUMS.txt`、`latest.json` 和两个 `.sig` 签名。GitHub 也会提供对应提交的源代码归档。
 4. 如果任务标红，点开失败的步骤查看日志。临时网络问题可选择 **Re-run failed jobs**。若 `main` 已更新，从最新提交重新运行。已有版本标签会阻止重复发布。
 
-**准备下一个版本**时，在仓库根目录运行 `node scripts/release-version.mjs 0.10.1`，把示例换成新版本号。它只同步前端、Tauri、Cargo 及锁文件，不会提交或推送。运行 `node scripts/release-version.mjs` 可只检查版本。可选的更新说明放在 `.github/releases/0.10.1.md`。检查变更并提交到 `main` 后，按上述步骤发布。
+**准备下一个版本**时，在仓库根目录运行 `node scripts/release-version.mjs 0.11.1`，把示例换成新版本号。它只同步前端、Tauri、Cargo 及锁文件，不会提交或推送。运行 `node scripts/release-version.mjs` 可只检查版本。可选的更新说明放在 `.github/releases/0.11.1.md`。检查变更并提交到 `main` 后，按上述步骤发布。
 
 流水线从锁文件安装依赖，运行前端、Node MCP、Edge 界面、Rust 格式和 Release 测试，校验 Windows 产品版本、安装包完整性及 SHA-256。只有手动发布任务能写入仓库，使用 GitHub 本次运行的临时令牌，无需配置个人令牌。原生窗口专项仍按 `TESTING.md` 在本机执行。
 
-在下载目录运行 `Get-FileHash -Algorithm SHA256 .\Dockyard_0.10.0_x64-setup.exe`，与同一发布页的 `SHA256SUMS.txt` 对照。不同构建机产生的文件可能不同。当前程序没有代码签名。
+在下载目录运行 `Get-FileHash -Algorithm SHA256 .\Dockyard_0.11.0_x64-setup.exe`，与同一发布页的 `SHA256SUMS.txt` 对照。不同构建机产生的文件可能不同。应用内更新需要 `DOCKYARD_NSIS_SIGNING_KEY` 与 `DOCKYARD_PORTABLE_SIGNING_KEY` 两个仓库 Actions Secrets，只有手动正式发布的签名步骤读取。请妥善备份私钥，不要把它们提交到仓库或写入日志。直接更换密钥会使已发布客户端无法验签。
 
 ## 开发与打包
 

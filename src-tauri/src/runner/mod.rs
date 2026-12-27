@@ -205,6 +205,19 @@ struct Registry {
 pub struct Runner(Arc<Registry>);
 
 impl Runner {
+    pub(crate) fn idle_for_update(&self) -> Result<MutexGuard<'_, ()>, String> {
+        let busy = "请先停止运行中的任务和编排，再安装更新";
+        let gate = self.0.gate.try_lock().map_err(|_| busy)?;
+        if !lock(&self.0.plans).is_empty()
+            || lock(&self.0.tasks)
+                .iter()
+                .any(|task| lock(&task.live).info.ended.is_none())
+        {
+            return Err(busy.into());
+        }
+        Ok(gate)
+    }
+
     pub(crate) fn owner(&self, pid: u32) -> Option<String> {
         lock(&self.0.tasks).iter().find_map(|task| {
             let live = lock(&task.live);

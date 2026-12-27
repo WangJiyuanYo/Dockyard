@@ -3,7 +3,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen } from '@tauri-apps/api/event'
 import { confirmAction, desktop, failure } from './bridge'
-import { addPaths, current, favoriteTool, flush, focusItem, get, hydrate, navigate, openTool, palette, refresh, set, snapshot, update, useStore } from './store'
+import { addPaths, current, favoriteTool, flush, focusItem, get, hasActiveTasks, hydrate, navigate, openTool, palette, refresh, set, snapshot, update, useStore } from './store'
+import { startUpdater } from './updater'
 import { pageKeys } from './model'
 import { addProject, AddDialog, Projects } from './Projects'
 import { Actions, Dashboard, Welcome } from './Dashboard'
@@ -130,7 +131,7 @@ function useDesktop() {
         if (closing) return
         closing = true
         try {
-          if ((Object.keys(get().starting).length || get().data.runner.history.some(item => item.status === 'running')) && !await confirmAction('退出将停止正在启动的编排及运行中的任务。确认退出？')) return
+          if (hasActiveTasks() && !await confirmAction('退出将停止正在启动的编排及运行中的任务。确认退出？')) return
           snapshot()
           if (await flush() || await confirmAction('本地保存失败。仍要退出并放弃未保存的更改？')) await win.destroy()
         } catch (error) { failure(error) } finally { closing = false }
@@ -163,6 +164,7 @@ function useDesktop() {
 export default function App() {
   const { message, drag, discovered, width, online } = useDesktop()
   const { data, page, panel, modal, tool, ready, fatal, info, mcpRequest, runRequest, highlight, focusSequence } = useStore()
+  useEffect(() => { if (ready) return startUpdater() }, [ready])
   const { layout } = data
   const project = current(data)
   const context = useMemo(() => ({

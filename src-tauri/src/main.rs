@@ -9,6 +9,7 @@ mod runner;
 mod ssh;
 mod storage;
 mod tray;
+mod updater;
 mod workspace;
 use mcp::host::agents;
 use tauri::Manager;
@@ -26,6 +27,8 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updater::Updates::default())
         .manage(workspace::Watcher::default())
         .manage(mcp::Hub::default())
         .manage(mcp::host::Host::default())
@@ -69,6 +72,11 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             storage::load_state,
             storage::save_state,
+            updater::updater_info,
+            updater::updater_check,
+            updater::updater_download,
+            updater::updater_cancel,
+            updater::updater_install,
             dialogs::pick_path,
             dialogs::confirm_action,
             dialogs::export_text,

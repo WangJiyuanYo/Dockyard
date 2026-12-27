@@ -10,17 +10,22 @@ type State = {
   agentCount: number; agentIssues: number
   tool: string; panel: 'runs' | 'calls' | null; mcpRequest: Request | null; runRequest: Request | null
   prefix: string; highlight: string; focusSequence: number; candidates: string[]; busy: string
+  startingRuns: number
   starting: Record<string, { projectId: string; environment: string; step: number; batchId: string }>
   planMessages: Record<string, { text: string; failed: boolean }>
 }
 export const useStore = create<State>(() => ({
   data: initial, page: 'home', error: '', loading: false, ready: false, saved: '', fatal: '', modal: null, sharing: false,
   agentCount: 0, agentIssues: 0,
-  tool: 'json', panel: null, mcpRequest: null, runRequest: null, prefix: '', highlight: '', focusSequence: 0, candidates: [], busy: '', starting: {}, planMessages: {},
+  tool: 'json', panel: null, mcpRequest: null, runRequest: null, prefix: '', highlight: '', focusSequence: 0, candidates: [], busy: '', startingRuns: 0, starting: {}, planMessages: {},
 }))
 export const get = useStore.getState
 export const set = useStore.setState
 export const current = (data: Data) => data.projects.find(project => project.id === data.current)
+export function hasActiveTasks() {
+  const { startingRuns, starting, data } = get()
+  return startingRuns > 0 || Object.keys(starting).length > 0 || data.runner.history.some(run => run.status === 'running')
+}
 export function update(change: Partial<Data> | ((data: Data) => Partial<Data>)) {
   set(({ data }) => ({ data: { ...data, ...(typeof change === 'function' ? change(data) : change) } }))
 }

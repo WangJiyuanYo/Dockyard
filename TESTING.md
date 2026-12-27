@@ -1,5 +1,12 @@
 # Dockyard 回归测试
 
+## 在线更新
+
+- 前端执行 `npm run test:unit -- src/updater.test.tsx`。Rust 执行 `cargo test --release --locked --manifest-path src-tauri/Cargo.toml updater::`。测试覆盖启动间隔、跳过与重查、任务和保存保护、下载地址约束、版本比较与备份保护。
+- 正式签名完成后，流水线单独运行默认忽略的 `updater::tests::signed_artifacts`。它用程序内置公钥检查两套发行文件、签名版本、交叉使用密钥与修改文件时的拒绝行为。
+- 在最新版本已发布的情况下，运行 `npm run build:qa` 后执行 `node scripts/update-desktop.mjs --current` 验证「已是最新版本」。若系统代理无法连接 GitHub 文件站，可追加 `--direct`。此测试需要真实网络，测试工作区不应保存个人信息。
+- 发布后从 GitHub Actions 手动运行「Windows 在线升级验证」。在 GitHub 托管的独立 Windows 主机上，将当前代码构建成版本号为 0.10.0 的 QA 程序，操作设置界面连接真实 GitHub，下载安装当前免安装版，检查重启和新文件摘要。原始 0.10.0 没有更新功能，不能直接用来做这个测试。该流程不向用户机器安装程序。
+
 ## 运行方式
 
 在 Windows x64 的交互式桌面中，从源码目录运行。按 `README.md` 准备构建环境，确保能从 PATH 调用 `git.exe`、`node.exe`、`pwsh.exe` 和 `cargo`，并安装 Edge 与 WebView2。首次解压源码后执行 `npm ci`。
