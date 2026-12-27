@@ -104,6 +104,10 @@ $root = [System.Windows.Automation.AutomationElement]::RootElement
 $scope = [System.Windows.Automation.TreeScope]::Descendants
 $owner = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $ApplicationId)
 $class = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ClassNameProperty, '#32770')
+function Get-UpdateButtonLabel($button) {
+    return ($button.Current.Name -replace '&', '' -replace '\s*\([A-Za-z]\)$', '').Trim()
+}
+$observed = 'no dialog'
 for ($attempt = 0; $attempt -lt 80; $attempt++) {
     foreach ($window in $root.FindAll([System.Windows.Automation.TreeScope]::Children, $owner)) {
         $dialog = $window
@@ -118,12 +122,15 @@ for ($attempt = 0; $attempt -lt 80; $attempt++) {
             $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.IsEnabled
         })
         $cancel = @($buttons | Where-Object {
-            $_.Current.AutomationId -cin @('2', 'CommandButton_2') -and $_.Current.Name -cin @('取消', 'Cancel')
+            (Get-UpdateButtonLabel $_) -in @('取消', 'Cancel') -and $_.Current.AutomationId -notin @('1', 'CommandButton_1')
         })
         $confirm = @($buttons | Where-Object {
-            $_.Current.AutomationId -cin @('1', 'CommandButton_1') -and $_.Current.Name -cin @('确定', 'OK')
+            (Get-UpdateButtonLabel $_) -in @('确定', 'OK') -and $_.Current.AutomationId -notin @('2', 'CommandButton_2')
         })
-        if ($cancel.Count -ne 1 -or $confirm.Count -ne 1) { throw 'Expected one Cancel and one OK button' }
+        if ($cancel.Count -ne 1 -or $confirm.Count -ne 1) {
+            $observed = ($buttons | ForEach-Object { "$($_.Current.AutomationId)=$($_.Current.Name)" }) -join ', '
+            continue
+        }
         if ((Get-QaApplication).CreationDate -ne $application.CreationDate) { throw 'QA process changed' }
         $button = if ($Action -eq 'Install') { $confirm[0] } else { $cancel[0] }
         $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -131,4 +138,4 @@ for ($attempt = 0; $attempt -lt 80; $attempt++) {
     }
     Start-Sleep -Milliseconds 125
 }
-throw 'QA update confirmation not found'
+throw "Expected one Cancel and one OK button in the QA update dialog. Observed: $observed"
