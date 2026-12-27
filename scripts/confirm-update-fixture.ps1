@@ -60,6 +60,9 @@ if (!$BrowserId) {
     $backoff = 100
     do {
         $hostId = $ApplicationId
+        if ($Action -eq 'Verify' -and !(Get-Process -Id $ApplicationId -ErrorAction SilentlyContinue)) {
+            throw "QA process $ApplicationId exited before WebView2 became ready"
+        }
         if ($Action -eq 'Restart') {
             $hosts = @(Get-CimInstance Win32_Process -Filter "Name='dockyard-qa.exe' AND ParentProcessId=$ApplicationId" |
                 Where-Object { $_.ExecutablePath -ieq $binary })
@@ -84,7 +87,7 @@ if (!$BrowserId) {
         Start-Sleep -Milliseconds $backoff
         $backoff = [Math]::Min($backoff * 2, 1000)
     } while ([DateTime]::UtcNow -lt $deadline)
-    throw 'Timed out waiting for the marked WebView2 loopback listener'
+    throw "Timed out waiting for WebView2: host=$hostId, marked browsers=$($browsers.Count), listeners=$($listeners.Count)"
 }
 $application = Get-QaApplication
 if ($Action -in @('Verify', 'Restart')) { return $application.ProcessId }

@@ -62,6 +62,7 @@ async function launch() {
     },
   })
   await once(child, 'spawn')
+  child.once('exit', (code, signal) => console.log('Dockyard QA', child.pid, 'exit', code, signal ?? ''))
   child.unref()
   return child
 }
