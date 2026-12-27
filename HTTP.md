@@ -1,10 +1,16 @@
 # HTTP 调试器
 
-选择项目，打开「HTTP 调试」（`Ctrl+8`）。从端口管理带入地址、从命令面板打开模板、切换环境、恢复草稿和保存都不会发送请求。点击「发送」或按 `Ctrl+Enter` 才会发起一次调用。
+按 `Ctrl+8` 打开「HTTP 调试」。从端口管理带入地址、从命令面板打开模板、切换环境、恢复草稿和保存都不会发送请求。点击「发送」或按 `Ctrl+Enter` 才会发起一次调用。
+
+## 临时请求
+
+未选择项目时，输入完整地址，例如 `http://127.0.0.1:8080/health`，即可调试。可以填写查询参数、请求头和正文，也可以从端口管理的 TCP 行点「HTTP」预填地址。此操作用全新的 GET 请求替换临时草稿，切页返回后仍保留新地址，不沿用之前的请求头和正文。
+
+临时模式不读取项目变量、公共请求头或令牌，也不保存模板。切换功能页时，最近编辑的一份临时草稿只保留在内存中。打开项目、重载或退出后清空。要使用相对路径、环境配置和模板，请先选择项目。
 
 ## 同一个接口切换多个环境
 
-1. 选择 Local，点击「环境设置」，将 Base URL 设为本机服务地址，如 `http://127.0.0.1:8080/api`。按需添加 `X-Tenant` 等公共请求头并填入 Bearer Token，保存设置。
+1. 打开项目并选择 Local，点击「环境设置」，将 Base URL 设为本机服务地址，如 `http://127.0.0.1:8080/api`。按需添加 `X-Tenant` 等公共请求头并填入 Bearer Token，保存设置。
 2. 输入 `/users/42`，填写请求名称，按 `Ctrl+S` 保存模板。按 `Ctrl+Enter` 会请求 `http://127.0.0.1:8080/api/users/42`。相对路径保留 Base URL 中的 `/api` 前缀。
 3. 在标题栏切换到 Dev，单独保存该环境的地址和凭据。再次发送同一个模板，目标和凭据随当前环境变化。未配置的环境会阻止相对路径请求，绝对地址仍可独立使用。
 4. 调试登录接口时取消「继承环境设置」，当前请求不再自动带上公共请求头及 Token，Base URL 仍可使用。单个字段需要覆盖时，在请求内填写同名头即可，大小写不影响匹配。自动生成的正文 `Content-Type` 也作为请求头发送。
@@ -32,6 +38,8 @@
 
 结果显示状态、耗时、字节数和响应头。格式化保留 JSON 原有数字字面量，无法解析或超过 512 KiB 时显示原文。正文按 UTF-8 文本处理，不执行 HTML，无效字节以 `�` 显示。常见敏感响应头已遮盖。疑似包含凭证的正文默认隐藏，需主动显示才能复制。「复制」只写入当前视图。切换项目、环境或请求、离开页面会清除响应并尝试取消在途请求，取消无法撤销服务端已执行的操作。
 
+分享前请使用「脱敏预览当前视图」。预览会匹配已识别的请求凭据回显，包括 JSON 转义后的字面值。切换视图、修改筛选或隐藏正文会丢弃旧的预览请求。超出安全检查范围时禁用脱敏预览。普通复制仍会复制当前可见内容，请先人工复核。
+
 ## 排查请求
 
 - 在可格式化的 JSON 正文中点击漏斗图标，输入 `$.items[*].id` 或 `$.data["user.name"]` 获取字段。复制仅针对当前视图。按 `Esc` 清除筛选，切回原始响应。筛选在本机执行，不会重复发送请求。
@@ -55,7 +63,7 @@ Rust 端仅允许绝对 `http://` 和 `https://` 地址，拒绝 URL 用户信�
 
 ## 接入与选择器
 
-`src/http/index.tsx` 默认导出 `HttpClient({ project, initialUrl?, requestId? })`。`requestId` 对应 `src/http/model.ts` 的 `SavedRequest.id`。每次发送另生成一次性 ID。Tauri 管理 `http_client::Requests::default()`，注册 `http_client::http_send` 和 `http_client::http_cancel`。前端调用 `invoke('http_send', { request })` 和 `invoke('http_cancel', { id })`。使用已有依赖，无需新增权限。
+`src/http/index.tsx` 默认导出 `HttpClient({ project?, initialUrl?, requestId? })`。`requestId` 对应 `src/http/model.ts` 的 `SavedRequest.id`。临时请求传入 `projectId: null`，省略 `profileId`。每次发送另生成一次性 ID。Tauri 管理 `http_client::Requests::default()`，注册 `http_client::http_send` 和 `http_client::http_cancel`。前端调用 `invoke('http_send', { request })` 和 `invoke('http_cancel', { id })`。使用已有依赖，无需新增权限。
 
 自动化使用 `page.getByTestId(...)`。表中 `N` 从 0 起，查询参数和请求头各自编号。
 

@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react'
 import { Copy, Eye, EyeOff, Filter, Inbox, X } from 'lucide-react'
 import { copy } from '../bridge'
+import { MaskButton } from '../privacy/MaskButton'
 import { formatJson } from '../toolbox/data'
 import { createJsonQuery } from '../toolbox/jsonPath'
 import { diagnose } from './diagnostics'
-import type { HttpResponse } from './model'
+import type { DisplayResponse, HttpResponse } from './model'
 
 const views = { pretty: '格式化', raw: '原文', headers: '响应头' } as const
 type View = keyof typeof views
-type Result = HttpResponse & { concealed: boolean }
 
 export function responseView(result: HttpResponse, view: View) {
   if (view === 'headers') {
@@ -30,7 +30,7 @@ export function selectFields(query: ReturnType<typeof createJsonQuery>, path: st
   }
 }
 
-function Output({ result }: { result: Result }) {
+function Output({ result }: { result: DisplayResponse }) {
   const [view, setView] = useState<View>('pretty')
   const [revealed, reveal] = useState(false)
   const [path, setPath] = useState<string | null>(null)
@@ -41,6 +41,7 @@ function Output({ result }: { result: Result }) {
   const filtering = canFilter && path !== null
   const query = useMemo(() => filtering ? createJsonQuery(result.body) : null, [filtering, result.body])
   const output = useMemo(() => query && path?.trim() ? selectFields(query, path) : original, [original, query, path])
+  const maskUnavailable = view !== 'headers' && result.echoes === null
   const diagnosis = useMemo(() => diagnose(result), [result])
   const tone = result.status >= 400 ? 'danger' : result.status >= 300 ? 'http-warning' : 'accent'
   return <>
@@ -53,6 +54,9 @@ function Output({ result }: { result: Result }) {
         onClick={() => setPath(filtering ? null : '')}><Filter /></button>}
       {confidential && revealed && <button className="icon" aria-label="隐藏正文" title="隐藏正文" data-testid="http-hide"
         onClick={() => { setPath(null); reveal(false) }}><EyeOff /></button>}
+      <MaskButton key={JSON.stringify([view, hidden, path])} disabled={!output?.text || maskUnavailable}
+        title={maskUnavailable ? '内容超出安全检查范围，无法脱敏预览' : '脱敏预览当前视图'}
+        getText={() => output?.text ?? ''} echoes={view === 'headers' ? undefined : result.echoes ?? undefined} />
       <button className="icon" aria-label="复制当前视图" title="复制当前视图" data-testid="http-copy"
         disabled={!output?.text} onClick={() => output && copy(output.text)}><Copy /></button>
     </div>
@@ -89,13 +93,13 @@ function Output({ result }: { result: Result }) {
   </>
 }
 
-export default function ResponsePanel({ result, busy }: { result?: Result; busy: boolean }) {
+export default function ResponsePanel({ result, busy, temporary }: { result?: DisplayResponse; busy: boolean; temporary?: boolean }) {
   return <section className="http-pane http-response" aria-label="响应" data-testid="http-response" aria-busy={busy}>
     {result ? <Output result={result} /> : <>
       <div className="http-tabs row"><h3>响应</h3></div>
       <div className="http-empty stack" role="status"><Inbox size={26} />
         <span>{busy ? '正在等待确认或响应…' : '发送请求后在这里查看结果'}</span>
-        <small>{busy ? '结果仅在当前页面保留' : 'Ctrl+Enter 发送 · Ctrl+S 保存模板'}</small>
+        <small>{busy ? '结果仅在当前页面保留' : temporary ? 'Ctrl+Enter 发送' : 'Ctrl+Enter 发送 · Ctrl+S 保存模板'}</small>
       </div>
     </>}
   </section>

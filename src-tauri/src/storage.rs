@@ -75,13 +75,17 @@ pub(crate) fn open(path: PathBuf) -> Result<Connection, String> {
     );
     CREATE TABLE IF NOT EXISTS http_profiles (
         id TEXT PRIMARY KEY NOT NULL, payload BLOB NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS private_entries (
+        id TEXT PRIMARY KEY NOT NULL, project TEXT, environment TEXT, payload BLOB NOT NULL,
+        CHECK ((project IS NULL) = (environment IS NULL))
     )",
         )
         .map_err(|error| error.to_string())?;
     Ok(connection)
 }
 
-fn load(connection: &Connection) -> Result<Option<String>, String> {
+pub(crate) fn load(connection: &Connection) -> Result<Option<String>, String> {
     let data: Option<Vec<u8>> = connection
         .query_row("SELECT payload FROM state WHERE id=1", [], |row| row.get(0))
         .optional()
@@ -106,6 +110,7 @@ pub(crate) fn save(connection: &Connection, payload: &str, vault: &Vault) -> Res
             [bytes],
         )
         .map_err(|error| error.to_string())?;
+    crate::privacy::prune(&transaction, payload)?;
     vault.commit(transaction, payload)?;
     tracing::debug!("workspace persisted");
     Ok(())

@@ -9,18 +9,21 @@ const bundle = await build({
       import { createRoot } from 'react-dom/client'
       import './src/base.css'
       import Runner from './src/runner/index'
-      const context = { projectId: 'a', name: 'demo', path: 'D:/demo', branch: 'main', commit: 'abc', env: 'Local', vars: {}, scripts: ['test', 'test & echo bad'] }
+      import { current, editProject, update as updateWorkspace, useStore } from './src/store'
+      const context = { name: 'demo', path: 'D:/demo', branch: 'main', commit: 'abc', vars: {}, scripts: ['test', 'test & echo bad'] }
       const item = { id: 'build', name: '测试命令', shell: 'cmd', command: 'echo ok', cwd: '', projectId: 'a', group: '开发', favorite: false }
+      updateWorkspace({ current: 'a', projects: ['a', 'b'].map(id => ({ id, env: 'Local' })) })
+      window.setProject = id => updateWorkspace({ current: id })
+      window.setEnvironment = env => editProject({ env })
       function App() {
         const [data, update] = useState({ scripts: [item], history: [] })
         const [active, setActive] = useState(true)
-        const [projectId, setProject] = useState('a')
-        window.setProject = setProject
+        const { id: projectId, env } = useStore(state => current(state.data))
         const [suggestions, changeSuggestions] = useState()
         window.suggest = () => changeSuggestions([{ ...item, name: '项目建议', id: 'suggestion' }])
         window.setActive = setActive
         window.latest = data
-        return <Runner data={data} update={update} context={{...context, projectId, suggestions}} active={active} openRequest={{id:'build',seq:1}} />
+        return <Runner data={data} update={update} context={{...context, projectId, env, suggestions}} active={active} openRequest={{id:'build',seq:1}} />
       }
       createRoot(document.querySelector('main')).render(<App />)
     `,
@@ -46,6 +49,10 @@ try {
     window.isTauri = true
     window.starts = 0
     window.calls = []
+    window.setHidden = hidden => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
     window.addEventListener('dockyard-notice', event => { window.notice = event.detail })
     const task = { id: 'mock', pid: 123, started: Date.now(), ended: null, code: null, status: 'running', processes: 2, stopping: false }
     window.task = task
@@ -68,6 +75,12 @@ try {
           }
           case 'confirm_action':
             return false
+          case 'private_mask':
+            window.maskScope = args.scope
+            return { text: args.text, session: 'log-preview', hits: 1, distinct: 1 }
+          case 'private_forget':
+            window.forgotten = args.session
+            return
           default:
             throw new Error('不应调用 ' + name)
         }
@@ -152,9 +165,40 @@ try {
   assert.ok(await page.locator('.dy-run-line').count() < 50)
   await page.getByLabel('查找日志').fill('line 10123')
   await page.waitForFunction(() => document.querySelectorAll('.dy-run-line').length === 1)
+  const mask = page.locator('.dy-run-output button[title^="脱敏预览"]')
+  await page.evaluate(() => window.setEnvironment('Dev'))
+  assert.ok(await mask.isDisabled())
+  assert.match(await mask.getAttribute('title'), /项目.*环境/)
+  await page.evaluate(() => window.setEnvironment('Local'))
+  await page.getByTitle('脱敏预览筛选日志').click()
+  const logPreview = page.getByTestId('private-preview')
+  const filtered = await logPreview.inputValue()
+  assert.deepEqual(await page.evaluate(() => window.maskScope), { projectId: 'a', environment: 'Local' })
+  assert.match(filtered, /\[stdout\] line 10123$/)
+  assert.equal(filtered.split('\n').length, 1)
+  await page.evaluate(() => window.setHidden(true))
+  await page.locator('.dy-run-line').waitFor({ state: 'detached' })
+  const reads = () => page.evaluate(() => window.calls.filter(name => name === 'runner_output').length)
+  const hiddenReads = await reads()
+  await page.waitForTimeout(350)
+  assert.equal(await reads(), hiddenReads)
+  assert.equal(await page.evaluate(() => window.calls.includes('private_forget')), false)
+  await page.evaluate(() => window.setHidden(false))
+  await page.locator('.dy-run-line').filter({ hasText: 'line 10123' }).waitFor({ state: 'attached' })
+  assert.equal(await logPreview.inputValue(), filtered)
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  await page.waitForFunction(() => window.forgotten === 'log-preview')
+  assert.equal(await page.getByLabel('查找日志').inputValue(), 'line 10123')
   await page.getByTitle('复制筛选结果').click()
   await page.getByRole('button', { name: '停止', exact: true }).click()
   assert.equal(await page.evaluate(() => window.calls.includes('runner_stop')), false)
+  await page.evaluate(() => window.setProject('b'))
+  await page.getByRole('button', { name: /^任务/ }).click()
+  await page.locator('.dy-run-output button[title="复制筛选结果"]:enabled').waitFor()
+  assert.ok(await mask.isDisabled())
+  assert.equal(await page.evaluate(() => window.calls.filter(name => name === 'private_mask').length), 1)
+  await page.evaluate(() => window.setProject('a'))
   await page.evaluate(() => {
     window.setActive(false)
     window.task = Object.assign(window.task, { status: 'ok', code: 0, ended: Date.now() })
@@ -167,7 +211,7 @@ try {
   assert.equal(await host.inputValue(), '')
   assert.equal(await page.evaluate(() => window.calls.filter(name => name === 'runner_start').length), 2)
   assert.deepEqual(errors, [])
-  console.log('面板尺寸、参数预览与校验、切换清空、模板保存与重跑、单次启动、2 万行虚拟滚动、筛选、取消及后台状态同步通过')
+  console.log('面板尺寸、参数预览与校验、切换清空、模板保存与重跑、单次启动、2 万行虚拟滚动、筛选、脱敏范围、隐藏恢复、取消及后台状态同步通过')
 } finally {
   await browser.close()
 }

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initial, newProject, type Data, type Inspection } from './model'
+import { newRequest } from './http/model'
 
 const { invoke, notify, failure, pickPath } = vi.hoisted(() => ({
   invoke: vi.fn(), notify: vi.fn(), failure: vi.fn(), pickPath: vi.fn(),
@@ -35,6 +36,53 @@ afterEach(() => {
 })
 
 describe('项目切换与发现', () => {
+  it('无项目时从端口带入独立 GET 草稿，切页不恢复旧请求头或正文', async () => {
+    const { rememberDraft, draftsFor } = await import('./http/drafts')
+    store.set({ data: initial, page: 'ports', highlight: 'port:8080' })
+    rememberDraft('', {
+      ...newRequest('old', 'https://example.test/old'), method: 'POST', bodyType: 'text', body: 'private',
+      headers: [{ enabled: true, name: 'X-Tenant', value: 'previous' }],
+    })
+    const url = 'http://127.0.0.1:8080/'
+    store.openPortRequest(url)
+    expect(store.get()).toMatchObject({ page: 'http', highlight: '' })
+    store.navigate('services')
+    store.navigate('http')
+    expect(draftsFor('')).toEqual([{ ...newRequest('', url), id: expect.any(String) }])
+    expect(store.get().data).toBe(initial)
+    expect(invoke).not.toHaveBeenCalled()
+  })
+  it('已有项目时端口地址单独预填，保留原项目草稿', async () => {
+    const { rememberDraft, draftsFor } = await import('./http/drafts')
+    const draft = newRequest('old', 'https://example.test/old')
+    rememberDraft('alpha', draft)
+    const url = 'http://127.0.0.1:8080/'
+    store.openPortRequest(url)
+    expect(store.get()).toMatchObject({ page: 'http', highlight: url })
+    expect(draftsFor('alpha')).toEqual([draft])
+    expect(draftsFor('')).toEqual([])
+    expect(invoke).not.toHaveBeenCalled()
+  })
+  it.each(['services', 'http', 'history', 'resources', 'snippets'] as const)('首次添加项目后停留在 %s 并清除临时 HTTP 草稿', async page => {
+    const { rememberDraft, draftsFor } = await import('./http/drafts')
+    store.set({ data: initial, page, modal: 'add' })
+    rememberDraft('', newRequest('temporary', 'http://localhost:8080/health'))
+    invoke.mockImplementation(async command => command === 'inspect' ? info('first') : undefined)
+    await store.addPaths([info('first').path])
+    const current = store.get()
+    expect(current).toMatchObject({ page, modal: null, highlight: '' })
+    expect(store.current(current.data)?.name).toBe('first')
+    expect(draftsFor('')).toHaveLength(0)
+    expect(draftsFor(current.data.current)).toHaveLength(0)
+    expect(JSON.stringify(current.data)).not.toContain('localhost:8080')
+  })
+  it('已有项目时从编排切到另一个项目仍返回首页', async () => {
+    invoke.mockImplementation(async command => command === 'inspect' ? info('beta') : undefined)
+    store.navigate('services')
+    store.switchProject('beta')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.get()).toMatchObject({ page: 'home', data: { current: 'beta' } })
+  })
   it.each(['成功', '失败'])('忽略过期的项目请求，即使旧请求最后才%s', async outcome => {
     const slow = pending<Inspection>()
     invoke.mockImplementation(async (command, args) => {

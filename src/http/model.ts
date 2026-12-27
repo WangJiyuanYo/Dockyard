@@ -1,4 +1,5 @@
 import type { Project } from '../model'
+export { newRequest } from './drafts'
 
 export const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const
 export type Method = typeof methods[number]
@@ -31,6 +32,7 @@ export type HttpResponse = {
   body: string
   lossy: boolean
 }
+export type DisplayResponse = HttpResponse & { concealed: boolean; echoes?: string[] | null }
 
 type Context = Pick<Project, 'id' | 'name' | 'env' | 'variables' | 'httpProfiles'>
 const tokens = /\$\{([^{}]*)\}|\{\{([^{}]*)\}\}/g
@@ -50,10 +52,6 @@ const reference = /^(?:(?:bearer|basic|token)\s+)?(?:\$\{\s*env[.:][A-Za-z_]\w*\
 export class RequestError extends Error {}
 export const emptyPair = (): Pair => ({ name: '', value: '', enabled: true })
 export const acceptsBody = (method: Method) => method !== 'GET' && method !== 'HEAD'
-
-export function newRequest(id: string, url = ''): SavedRequest {
-  return { id, name: '', method: 'GET', url, query: [], headers: [], body: '', bodyType: 'none', timeoutMs: 15_000 }
-}
 
 export function duplicateRequest(draft: SavedRequest, id: string): SavedRequest {
   return {
@@ -76,22 +74,66 @@ export function secretAssignment(text: string) {
   return false
 }
 
-function hasKnownSecret(text: string, project: Context) {
+function hasKnownSecret(text: string, project?: Context) {
+  if (!project) return false
   return Object.values(project.variables).some(variables =>
     Object.entries(variables ?? {}).some(([key, value]) =>
       sensitive.test(key) && value.length >= 4 && text.includes(value)))
 }
 
-export function protectResponse(text: string, project: Context, fields: [string, string][]) {
-  const containsSecret = (plain: string) => secretAssignment(plain) || hasKnownSecret(plain, project) || fields.some(([name, value]) => {
-    const secret = value.replace(/^(?:basic|bearer|token)\s+/i, '')
-    return sensitive.test(name) && !!secret && plain.includes(secret)
-  })
-  return containsSecret(text) || (text.includes('\\u') &&
-    containsSecret(text.replace(/\\u([\da-f]{4})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))))
+function responseSecrets(project: Context | undefined, fields: [string, string][]) {
+  const values = new Set<string>()
+  for (const [name, value] of fields) {
+    if (!sensitive.test(name)) continue
+    if (value) values.add(value)
+    const secret = value.replace(/^(?:basic|bearer|token|apikey)\s+/i, '')
+    if (secret) values.add(secret)
+  }
+  for (const variables of Object.values(project?.variables ?? {})) {
+    for (const [key, value] of Object.entries(variables ?? {})) {
+      if (sensitive.test(key) && value.length >= 4) values.add(value)
+    }
+  }
+  return values
 }
 
-export function displayResponse(response: HttpResponse, project: Context, request: ReturnType<typeof prepareRequest>) {
+function scanResponse(text: string, secrets: Set<string>) {
+  const echoes = new Set<string>()
+  for (const value of secrets) if (text.includes(value)) echoes.add(value)
+  const escaped = /\\(?:u[\da-fA-F]{4}|["\\/bfnrt])/g
+  if (!text.includes('\\')) return { concealed: !!echoes.size || secretAssignment(text), echoes: [...echoes] }
+  if (text.length > 512 * 1024 && secrets.size) return { concealed: true, echoes: null }
+  if (!secrets.size) {
+    const plain = text.replace(/\\u([\da-f]{4})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    return { concealed: secretAssignment(text) || secretAssignment(plain), echoes: [] }
+  }
+  const offsets = new Uint32Array(text.length + 1)
+  let removed = 0
+  const plain = text.replace(escaped, (literal, index) => {
+    removed += literal.length - 1
+    offsets[index + literal.length - removed] = removed
+    return JSON.parse(`"${literal}"`)
+  })
+  if (removed) {
+    for (let index = 1; index <= plain.length; index++) offsets[index] ||= offsets[index - 1]
+    let matches = 0
+    for (const value of secrets) {
+      for (let start = plain.indexOf(value); start >= 0; start = plain.indexOf(value, start + 1)) {
+        if (++matches > 16384) return { concealed: true, echoes: null }
+        const end = start + value.length
+        if (offsets[start] !== offsets[end]) echoes.add(text.slice(start + offsets[start], end + offsets[end]))
+        if (echoes.size > 512) return { concealed: true, echoes: null }
+      }
+    }
+  }
+  return { concealed: !!echoes.size || secretAssignment(text) || secretAssignment(plain), echoes: [...echoes] }
+}
+
+export function protectResponse(text: string, project: Context | undefined, fields: [string, string][]) {
+  return scanResponse(text, responseSecrets(project, fields)).concealed
+}
+
+export function displayResponse(response: HttpResponse, project: Context | undefined, request: ReturnType<typeof prepareRequest>): DisplayResponse {
   const fields: [string, string][] = []
   const collect = (name: string, value: unknown) => {
     if (fields.length <= credentialScanLimit && typeof value === 'string' && value && sensitive.test(name)) fields.push([name, value])
@@ -106,10 +148,12 @@ export function displayResponse(response: HttpResponse, project: Context, reques
       for (const [name, value] of new URLSearchParams(request.body)) collect(name, value)
     }
   }
-  const protect = (text: string) => fields.length > credentialScanLimit || protectResponse(text, project, fields)
+  const secrets = responseSecrets(project, fields)
+  const exceeded = fields.length > credentialScanLimit || secrets.size > 512
   const headers = response.headers.map(([name, value]): [string, string] =>
-    [name, sensitive.test(name) || protect(value) ? '••••••' : value])
-  return { ...response, headers, concealed: protect(response.body) }
+    [name, sensitive.test(name) || exceeded || scanResponse(value, secrets).concealed ? '••••••' : value])
+  const protection = exceeded ? { concealed: true, echoes: null } : scanResponse(response.body, secrets)
+  return { ...response, headers, ...protection }
 }
 
 function validateFields(draft: SavedRequest) {
@@ -197,7 +241,8 @@ export function savedTemplate(draft: SavedRequest, project: Context): SavedReque
   }
 }
 
-function resolve(key: string, project: Context) {
+function resolve(key: string, project?: Context) {
+  if (!project) throw new RequestError('临时请求无法引用项目或环境变量，请填写实际值。')
   if (key === 'env' || key === 'env.name') return project.env
   if (key === 'project.name') return project.name
   if (key === 'project.id') return project.id
@@ -207,7 +252,7 @@ function resolve(key: string, project: Context) {
   return values[variable]
 }
 
-function expand(text: string, project: Context, limit: number, mode: 'url' | 'json' | 'text' = 'text') {
+function expand(text: string, project: Context | undefined, limit: number, mode: 'url' | 'json' | 'text' = 'text') {
   if (text.length > limit || text.includes('••••••')) throw new RequestError('字段过长或包含脱敏占位符。')
   const query = mode === 'url' ? text.indexOf('?') : -1
   let size = 0
@@ -274,10 +319,11 @@ export function prepareProfile(project: Context, form: ProfileForm) {
   return { projectId: project.id, environment: project.env, previousId: reuse?.id ?? null, baseUrl: form.baseUrl, headers, token }
 }
 
-export function prepareRequest(draft: SavedRequest, project: Context, id: string) {
+export function prepareRequest(draft: SavedRequest, project: Context | undefined, id: string) {
   validateFields(draft)
-  const profile = project.httpProfiles?.[project.env]
+  const profile = project?.httpProfiles?.[project.env]
   const address = expand(draft.url, project, urlLimit, 'url')
+  if (!project && !/^https?:\/\//i.test(address)) throw new RequestError('临时请求需要完整的 HTTP 或 HTTPS 地址。')
   const query = new URLSearchParams()
   for (const pair of cleanPairs(draft.query)) {
     if (pair.enabled) query.append(pair.name, expand(pair.value, project, urlLimit))
@@ -301,7 +347,7 @@ export function prepareRequest(draft: SavedRequest, project: Context, id: string
     }
   }
   return {
-    id, projectId: project.id, environment: project.env, method: draft.method, url, headers, body, timeoutMs: draft.timeoutMs,
+    id, projectId: project?.id ?? null, environment: project?.env ?? 'Local', method: draft.method, url, headers, body, timeoutMs: draft.timeoutMs,
     ...(sameOrigin && profile && draft.inheritProfile !== false && { profileId: profile.id }),
   }
 }

@@ -1,6 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { newProject } from '../model'
 import Ports, { PortTable } from './index'
 import { endpoint, externalTarget, findPorts, httpUrl, managed, sameOwner, stopPrompt, type Port } from './model'
 
@@ -85,11 +84,11 @@ describe('受管任务的停止边界', () => {
     const page = renderToStaticMarkup(<Ports onHttp={unexpected} />)
     expect(page).toContain('data-testid="ports-auto"')
     expect(page).not.toContain('checked=""')
-    const project = newProject({ name: '端口测试', path: 'D:\\ports', stack: [], git: null, scripts: [] })
-    const table = renderToStaticMarkup(<PortTable rows={rows} project={project} locked={false}
+    const table = renderToStaticMarkup(<PortTable rows={rows} locked={false}
       onHttp={unexpected} search={unexpected} release={unexpected} />)
     expect(table.match(/data-testid="ports-copy"/g)).toHaveLength(3)
     expect(table.match(/data-testid="ports-http"/g)).toHaveLength(2)
+    expect(table).not.toMatch(/data-testid="ports-http"[^>]*disabled/)
     expect(table.match(/data-testid="ports-release"/g)).toHaveLength(1)
     expect(table).toContain('data-managed="true"')
     expect(table).toContain('未知进程')

@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import * as Menu from '@radix-ui/react-context-menu'
-import { Boxes, ChevronDown, Code2, Folder, FolderOpen, FolderPlus, Layers3, Plus, ScanSearch, Settings2, Star, Terminal, Trash2 } from 'lucide-react'
+import { Boxes, ChevronDown, Code2, FileCode2, Folder, FolderOpen, FolderPlus, History, Layers3, Link2, Plus, ScanSearch, Settings2, Star, Terminal, Trash2, Workflow } from 'lucide-react'
 import { confirmAction, failure } from './bridge'
 import { clearDrafts } from './http/drafts'
-import type { Project } from './model'
+import type { Project, ProjectPage } from './model'
 import { addPaths, discover, editProject, get, launch, navigate, set, switchProject, update, useStore } from './store'
-import { Find, Modal } from './ui'
+import { Find, Modal, Title } from './ui'
 
 export async function removeProject(project: Project) {
   if (Object.values(get().starting).some(plan => plan.projectId === project.id) ||
@@ -14,7 +14,7 @@ export async function removeProject(project: Project) {
     failure('此项目仍有任务在运行，请先停止任务')
     return
   }
-  if (!await confirmAction(`从工作台移除「${project.name}」及项目现场、资源、片段、HTTP 请求、服务编排、SSH 配置与已保存凭据、专属命令、专属 MCP 服务和历史？磁盘文件不会删除。`)) return
+  if (!await confirmAction(`从工作台移除「${project.name}」及项目现场、资源、片段、HTTP 请求、服务编排、SSH 配置与已保存凭据、私密空间内的项目凭据、专属命令、专属 MCP 服务和历史？全局凭据和磁盘文件将保留。`)) return
   clearDrafts(project.id)
   const { data } = get()
   const projects = data.projects.filter(item => item.id !== project.id)
@@ -30,6 +30,31 @@ export async function removeProject(project: Project) {
   }))
 }
 export const addProject = () => set({ modal: 'add', candidates: [] })
+
+const projectPrompts = {
+  services: [Workflow, '服务编排', '选择服务所在的项目', '编排需要项目工作目录和启动脚本。添加项目后，可以设置服务的启动顺序、等待端口和超时时间。'],
+  history: [History, '工作现场', '选择要记录的项目', '添加项目后，可以保存当前分支、修改文件、任务和下一步计划。'],
+  resources: [Link2, '项目资源', '选择资源所属的项目', '添加项目后，可以集中管理文档、接口地址、本地目录和常用链接。'],
+  snippets: [FileCode2, '项目片段', '选择片段所属的项目', '添加项目后，可以保存、检索和复用常用代码与文本模板。'],
+} as const
+
+export function ProjectRequired({ page }: { page: ProjectPage }) {
+  const [Icon, title, heading, detail] = projectPrompts[page]
+  const busy = useStore(state => state.busy)
+  return <div className="dy-page">
+    <Title title={title} />
+    <section className="dy-project-prompt stack">
+      <Icon className="accent" size={30} />
+      <h2>{heading}</h2>
+      <p className="muted">{detail}</p>
+      <button className="primary" data-testid={`${page}-add-project`} onClick={addProject} disabled={!!busy}>
+        <FolderPlus size={15} />添加项目
+      </button>
+      <small>{busy || '也可以直接拖入项目文件夹'}</small>
+    </section>
+  </div>
+}
+
 function ProjectRow({ project }: { project: Project }) {
   const active = useStore(state => state.data.current === project.id)
   const favorite = () => editProject({ favorite: !project.favorite }, project.id)

@@ -114,6 +114,7 @@ pub(crate) fn show_icon(app: &AppHandle) -> Result<(), String> {
 pub(crate) fn background(window: &WebviewWindow) -> Result<(), String> {
     show_icon(window.app_handle())?;
     window.hide().map_err(|_| "无法收起窗口")?;
+    window.state::<crate::privacy::Sessions>().clear();
     let _ = window.app_handle().emit("dockyard-tray", true);
     #[cfg(windows)]
     set_background_mode(window, true);

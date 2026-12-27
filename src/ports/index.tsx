@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, ChevronLeft, ChevronRight, CircleStop, Copy, Network, OctagonX, RefreshCw, Search, X } from 'lucide-react'
 import { copy, desktop } from '../bridge'
-import type { Project } from '../model'
 import { Empty } from '../ui'
 import { endpoint, externalTarget, family, findPorts, httpUrl, managed, processLabel, rowKey, type Family, type Port, type Protocol } from './model'
 import { usePorts } from './usePorts'
@@ -9,7 +8,7 @@ import './ports.css'
 
 const pageSize = 80
 
-type Props = { project?: Project; onHttp: (url: string) => void }
+type Props = { onHttp: (url: string) => void }
 type TableProps = Props & {
   rows: Port[]
   locked: boolean
@@ -17,7 +16,7 @@ type TableProps = Props & {
   release: (row: Port) => void
 }
 
-export function PortTable({ rows, project, locked, onHttp, search, release }: TableProps) {
+export function PortTable({ rows, locked, onHttp, search, release }: TableProps) {
   return <table className="ports-table" aria-label="本机端口列表">
     <thead><tr>
       <th>端口</th><th>协议</th><th>本地地址</th><th>进程</th><th>PID</th><th>操作</th>
@@ -27,7 +26,7 @@ export function PortTable({ rows, project, locked, onHttp, search, release }: Ta
       const process = processLabel(row)
       const url = httpUrl(row)
       const canStop = managed(row)
-      const httpHint = !url ? '此地址无法填入 HTTP 请求' : !project ? '选择项目后可填入请求页' : `填入请求页，不发送 · ${url}`
+      const httpHint = !url ? '此地址无法填入 HTTP 请求' : `填入请求页，不发送 · ${url}`
       return <tr key={rowKey(row)} data-testid="ports-row" data-port={row.port} data-pid={row.pid}
         data-protocol={row.protocol} data-family={family(row)} data-address={row.address} data-process={row.process} data-managed={canStop}>
         <td className="ports-number">
@@ -54,7 +53,7 @@ export function PortTable({ rows, project, locked, onHttp, search, release }: Ta
             <button type="button" className="icon" data-testid="ports-copy" aria-label={`复制地址 ${address}`}
               title={`复制地址 · ${address}`} onClick={() => void copy(address)}><Copy /></button>
             {row.protocol === 'TCP' && <button type="button" className="ports-http" data-testid="ports-http"
-              disabled={!url || !project} title={httpHint} aria-label={`填入 HTTP 请求页 ${address}`}
+              disabled={!url} title={httpHint} aria-label={`填入 HTTP 请求页 ${address}`}
               onClick={() => { if (url) onHttp(url) }}>HTTP<ArrowUpRight size={13} /></button>}
             {canStop
               ? <button type="button" className="ports-stop" data-testid="ports-release" disabled={locked}
@@ -73,7 +72,7 @@ export function PortTable({ rows, project, locked, onHttp, search, release }: Ta
   </table>
 }
 
-export default function Ports({ project, onHttp, initialQuery = '' }: Props & { initialQuery?: string }) {
+export default function Ports({ onHttp, initialQuery = '' }: Props & { initialQuery?: string }) {
   const [query, setQuery] = useState(initialQuery)
   const [protocol, setProtocol] = useState<Protocol | ''>('')
   const [version, setVersion] = useState<Family | ''>('')
@@ -146,7 +145,7 @@ export default function Ports({ project, onHttp, initialQuery = '' }: Props & { 
       </div>
       <div ref={list} className="ports-list" aria-busy={!!busy}>
         {visible.length
-          ? <PortTable rows={visible} project={project} onHttp={onHttp} locked={!!busy || !!error}
+          ? <PortTable rows={visible} onHttp={onHttp} locked={!!busy || !!error}
             search={search} release={row => void refresh(row)} />
           : <Empty icon={Network}>{empty}</Empty>}
       </div>

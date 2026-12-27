@@ -1,6 +1,9 @@
 .dy-page { height:100%; overflow:auto; padding:26px clamp(20px,2.7vw,46px) 46px; container-type:inline-size }
 .dy-page>* { max-width:980px; margin-inline:auto }
 .dy-title { margin-bottom:22px; gap:16px }
+.dy-project-prompt { align-items:center; text-align:center; padding:clamp(30px,11vh,100px) 18px; border-top:1px solid var(--border); gap:12px }
+.dy-project-prompt p { max-width:390px; line-height:1.8 }
+.dy-project-prompt button { margin-top:8px }
 .dy-title p { margin-top:6px; color:var(--muted); font-size:12.5px }
 .dy-heading { gap:9px; margin-bottom:12px; min-height:28px }
 .dy-heading>svg { color:var(--muted) }

@@ -3,10 +3,10 @@ import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen } from '@tauri-apps/api/event'
 import { confirmAction, desktop, failure } from './bridge'
-import { addPaths, current, favoriteTool, flush, focusItem, get, hasActiveTasks, hydrate, navigate, openTool, palette, refresh, set, snapshot, update, useStore } from './store'
+import { addPaths, current, favoriteTool, flush, focusItem, get, hasActiveTasks, hydrate, navigate, openPortRequest, openTool, palette, refresh, set, snapshot, update, useStore } from './store'
 import { startUpdater } from './updater'
-import { pageKeys } from './model'
-import { addProject, AddDialog, Projects } from './Projects'
+import { pageKeys, requiresProject } from './model'
+import { addProject, AddDialog, ProjectRequired, Projects } from './Projects'
 import { Actions, Dashboard, Welcome } from './Dashboard'
 import { SaveDialog, Snapshots } from './Snapshots'
 import { Resources, Settings } from './Preferences'
@@ -28,6 +28,7 @@ const HttpClient = lazy(() => import('./http'))
 const Services = lazy(() => import('./services'))
 const Kubernetes = lazy(() => import('./kube'))
 const Ssh = lazy(() => import('./ssh'))
+const Privacy = lazy(() => import('./privacy'))
 const updateMcp = (transform: (old: McpData) => McpData) => update(data => ({ mcp: transform(data.mcp) }))
 const updateRunner = (transform: (old: RunnerData) => RunnerData) => update(data => ({ runner: transform(data.runner) }))
 
@@ -45,6 +46,7 @@ function shortcuts(event: KeyboardEvent) {
   if (key === 'k') get().modal === 'palette' ? set({ modal: null }) : palette()
   else if (key === 'o') addProject()
   else if (key === 's' && event.shiftKey) navigate('ssh')
+  else if (key === 'l' && event.shiftKey) focusItem('privacy', '')
   else if (key === 's' && get().data.current && get().page !== 'http') set({ modal: 'save' })
   else if (key === 'b') togglePanel(event.shiftKey ? 'actions' : 'projects')
   else if (key === 'j') toggleRuns()
@@ -203,16 +205,18 @@ export default function App() {
           <main>
             <Boundary key={`${page}-${data.current}`}>
               {page === 'home' && project && <Dashboard key={project.id} project={project} />}
-              {!project && ['home', 'history', 'resources', 'snippets', 'http', 'services'].includes(page) && <Welcome />}
+              {!project && page === 'home' && <Welcome />}
+              {!project && requiresProject(page) && <ProjectRequired page={page} />}
               {page === 'history' && project && <Snapshots key={highlight} project={project} />}
               {page === 'resources' && project && <Resources project={project} />}
               {page === 'snippets' && project && <Suspense fallback={fallback}><Snippets key={highlight} project={project} focus={highlight} /></Suspense>}
               <Suspense fallback={fallback}>
-                {page === 'ports' && <Ports key={highlight} project={project} initialQuery={highlight} onHttp={url => focusItem('http', url)} />}
-                {page === 'http' && project && <HttpClient key={focusSequence} project={project}
+                {page === 'ports' && <Ports key={highlight} initialQuery={highlight} onHttp={openPortRequest} />}
+                {page === 'http' && <HttpClient key={focusSequence} project={project}
                   initialUrl={/^https?:\/\//i.test(highlight) ? highlight : undefined}
                   requestId={highlight && !/^https?:\/\//i.test(highlight) ? highlight : undefined} />}
                 {page === 'services' && project && <Services key={focusSequence} project={project} context={context} focus={highlight} />}
+                {page === 'privacy' && <Privacy key={`${data.current}-${context.env}-${focusSequence}`} project={project} masking={highlight === 'mask'} />}
               </Suspense>
               {page === 'settings' && <Settings />}
             </Boundary>

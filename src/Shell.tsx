@@ -1,6 +1,6 @@
 import { useState, type PointerEvent } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { ChevronDown, ChevronUp, Database, FileCode2, GitBranch, History, LayoutDashboard, Link2, Maximize2, Minus, Network, PanelLeft, PanelRight, PlugZap, Search, Send, Server, Settings, ShipWheel, SquareTerminal, Terminal, Workflow, Wrench, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Database, FileCode2, GitBranch, History, LayoutDashboard, Link2, Maximize2, Minus, Network, PanelLeft, PanelRight, PlugZap, Search, Send, Server, Settings, ShipWheel, SquareTerminal, Terminal, Vault, Workflow, Wrench, X } from 'lucide-react'
 import { desktop } from './bridge'
 import { useSshTarget } from './ssh/target'
 import { environments, formatDate, pageKeys, type Project } from './model'
@@ -41,11 +41,11 @@ export function Navigation() {
   const { data, page, panel } = useStore()
   const connected = useSshTarget(state => !!state.target)
   return <nav className="dy-rail">
-    {([[LayoutDashboard, '工作台'], [History, '工作现场'], [PlugZap, 'MCP 中心'], [Wrench, '开发工具'], [Link2, '项目资源'], [FileCode2, '项目片段'], [Network, '端口管理'], [Send, 'HTTP 调试'], [Workflow, '服务编排'], [ShipWheel, 'Kubernetes'], [Server, 'SSH 服务器']] as const)
+    {([[LayoutDashboard, '工作台'], [History, '工作现场'], [PlugZap, 'MCP 中心'], [Wrench, '开发工具'], [Link2, '项目资源'], [FileCode2, '项目片段'], [Network, '端口管理'], [Send, 'HTTP 调试'], [Workflow, '服务编排'], [ShipWheel, 'Kubernetes'], [Server, 'SSH 服务器'], [Vault, '私密空间']] as const)
       .map(([Icon, name], index) => {
         const key = pageKeys[index]
         const online = key === 'ssh' && connected
-        const shortcut = key === 'ssh' ? 'Shift S' : (index + 1) % 10
+        const shortcut = key === 'ssh' ? 'Shift S' : key === 'privacy' ? 'Shift L' : (index + 1) % 10
         return <button key={name} className={page === key ? 'selected' : ''} aria-label={name} onClick={() => navigate(key)}
           title={`${name}${online ? ' · 已连接' : ''} · Ctrl ${shortcut}`}><Icon />{online && <i className="dy-connected" />}</button>
       })}

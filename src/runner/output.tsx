@@ -2,6 +2,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type React
 import { invoke } from '@tauri-apps/api/core'
 import { ArrowDownToLine, Check, Copy, Download, Eraser, Search, Timer } from 'lucide-react'
 import { confirmAction, exportText, notify } from '../bridge'
+import { MaskButton } from '../privacy/MaskButton'
 
 type Line = { seq: number, time: number, channel: 'stdout' | 'stderr' | 'system', text: string }
 type Page = { first: number, lines: Line[], pending: Line[], more: boolean }
@@ -58,15 +59,16 @@ function clean(text: string) {
 }
 
 type LogView = { after: number; channel: string; search: string; follow: boolean; timestamps: boolean }
+type LogProps = { id: string; running: boolean; canMask: boolean; visible: boolean }
 
-export const Output = memo(function Output({ id, active, running }: { id: string, active: boolean, running: boolean }) {
+export const Output = memo(function Output({ active, ...props }: LogProps & { active: boolean }) {
   const [view, setView] = useState<LogView>({ after: 0, channel: '', search: '', follow: true, timestamps: true })
   if (!active) return null
-  return <Log id={id} running={running} view={view} change={patch => setView(previous => ({ ...previous, ...patch }))} />
+  return <Log {...props} view={view} change={patch => setView(previous => ({ ...previous, ...patch }))} />
 })
 
-function Log({ id, running, view, change }: {
-  id: string; running: boolean; view: LogView; change: (patch: Partial<LogView>) => void
+function Log({ id, running, canMask, visible, view, change }: LogProps & {
+  view: LogView; change: (patch: Partial<LogView>) => void
 }) {
   const { channel, search, follow, timestamps } = view
   const cursor = useRef(view.after)
@@ -76,6 +78,15 @@ function Log({ id, running, view, change }: {
   const [clipped, setClipped] = useState(false)
   const [caughtUp, setCaughtUp] = useState(false)
   useEffect(() => {
+    if (!visible) {
+      cursor.current = view.after
+      setLines([])
+      setPending([])
+      setError('')
+      setClipped(false)
+      setCaughtUp(false)
+      return
+    }
     let closed = false
     let timer = 0
     setCaughtUp(false)
@@ -106,16 +117,18 @@ function Log({ id, running, view, change }: {
     }
     void poll()
     return () => { closed = true; window.clearTimeout(timer) }
-  }, [id, running])
+  }, [id, running, visible])
   const filtered = useMemo(() => {
+    if (!visible) return []
     const query = search.trim().toLowerCase()
     const all = pending.length ? lines.concat(pending) : lines
     if (!channel && !query) return all
     return all.filter(line =>
       (!channel || channel === line.channel) && (!query || line.text.toLowerCase().includes(query)))
-  }, [lines, pending, channel, search])
+  }, [lines, pending, channel, search, visible])
+  const output = () => filtered.map(line => `${timestamps ? `${clock(line.time)} ` : ''}[${line.channel}] ${line.text}`).join('\r\n')
   async function send(save: boolean) {
-    const text = filtered.map(line => `${timestamps ? `${clock(line.time)} ` : ''}[${line.channel}] ${line.text}`).join('\r\n')
+    const text = output()
     if (!await confirmAction(`将${save ? '导出' : '复制'}当前筛选的 ${filtered.length} 行日志，可能包含凭据或个人信息。继续吗？`)) return
     if (save) await exportText(`Dockyard-${id}.log`, text)
     else {
@@ -123,7 +136,7 @@ function Log({ id, running, view, change }: {
       notify('已复制筛选结果')
     }
   }
-  return <div className="dy-run-output">
+  return <div className="dy-run-output" hidden={!visible}>
     <div className="dy-run-bar">
       <select aria-label="日志通道" value={channel} onChange={event => change({ channel: event.target.value })}>
         <option value="">全部输出</option>
@@ -133,6 +146,8 @@ function Log({ id, running, view, change }: {
       <span className="muted dy-run-count">{clipped ? '已截断 · ' : ''}{filtered.length} 行</span>
       <button className="icon" title="显示时间" aria-pressed={timestamps} onClick={() => change({ timestamps: !timestamps })}><Timer /></button>
       <button className="icon" title={follow ? '暂停跟随' : '跟随最新输出'} aria-pressed={follow} onClick={() => change({ follow: !follow })}><ArrowDownToLine /></button>
+      <MaskButton title={canMask ? '脱敏预览筛选日志' : '脱敏预览不可用，请切回任务所属项目和环境'}
+        disabled={!canMask || !filtered.length || !caughtUp} getText={output} />
       <button className="icon" title="复制筛选结果" disabled={!filtered.length || !caughtUp} onClick={() => send(false).catch(fail)}><Copy /></button>
       <button className="icon" title="导出筛选结果" disabled={!filtered.length || !caughtUp} onClick={() => send(true).catch(fail)}><Download /></button>
       <button className="icon" title="清屏，仅清空当前视图" onClick={() => { setLines([]); setPending([]); change({ after: cursor.current, follow: true }) }}><Eraser /></button>

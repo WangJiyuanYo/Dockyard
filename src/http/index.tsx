@@ -7,13 +7,13 @@ import { editProject } from '../store'
 import { draftsFor, forgetDraft, rememberDraft } from './drafts'
 import {
   acceptsBody, baseOrigin, containsCredential, describeFailure, displayResponse, duplicateRequest, emptyPair, methods, newRequest,
-  prepareRequest, requestScope, savedTemplate, type HttpResponse, type Method, type Pair, type SavedRequest,
+  prepareRequest, requestScope, savedTemplate, type DisplayResponse, type HttpResponse, type Method, type Pair, type SavedRequest,
 } from './model'
 import ProfilePanel from './ProfilePanel'
 import ResponsePanel from './ResponsePanel'
 import './http.css'
 
-type Props = { project: Project; initialUrl?: string; requestId?: string }
+type Props = { project?: Project; initialUrl?: string; requestId?: string }
 const tabs = { query: '查询参数', headers: '请求头', body: '请求体' } as const
 const bodyOptions = { none: '无', text: '文本', json: 'JSON' } as const
 const cancel = (id: string) => invoke<boolean>('http_cancel', { id })
@@ -47,9 +47,12 @@ function Scope({ project, draft, busy, configure, inherit }: {
   </div>
 }
 
-function Pairs({ field, pairs, change }: { field: 'query' | 'headers'; pairs: Pair[]; change: (pairs: Pair[]) => void }) {
+function Pairs({ field, pairs, change, temporary }: {
+  field: 'query' | 'headers'; pairs: Pair[]; change: (pairs: Pair[]) => void; temporary: boolean
+}) {
   const header = field === 'headers'
   const prefix = header ? 'http-header' : 'http-query'
+  const valueHint = temporary ? 'Bearer Token' : 'Bearer ${env.TOKEN}'
   const rows = pairs.length ? pairs : [emptyPair()]
   const update = (index: number, patch: Partial<Pair>) => change(rows.map((row, at) => at === index ? { ...row, ...patch } : row))
   return <div className="http-pairs">
@@ -62,7 +65,7 @@ function Pairs({ field, pairs, change }: { field: 'query' | 'headers'; pairs: Pa
           placeholder={header ? 'Authorization' : '参数名'} value={row.name} onChange={event => update(index, { name: event.target.value })} />
         <input className={`mono ${containsCredential(row.name, row.value) ? 'http-secret' : ''}`}
           autoComplete="off" spellCheck={false} aria-label={`${label} 值`} data-testid={`${prefix}-value-${index}`}
-          placeholder={header ? 'Bearer ${env.TOKEN}' : '参数值'} value={row.value} onChange={event => update(index, { value: event.target.value })} />
+          placeholder={header ? valueHint : '参数值'} value={row.value} onChange={event => update(index, { value: event.target.value })} />
         <button className="icon" title={`移除${label}`} aria-label={`移除${label}`} data-testid={`${prefix}-remove-${index}`}
           disabled={!pairs.length} onClick={() => change(rows.filter((_, at) => at !== index))}><X /></button>
       </div>
@@ -72,7 +75,7 @@ function Pairs({ field, pairs, change }: { field: 'query' | 'headers'; pairs: Pa
   </div>
 }
 
-function RequestPanel({ draft, change }: { draft: SavedRequest; change: (patch: Partial<SavedRequest>) => void }) {
+function RequestPanel({ draft, change, temporary }: { draft: SavedRequest; change: (patch: Partial<SavedRequest>) => void; temporary: boolean }) {
   const [tab, select] = useState<keyof typeof tabs>('query')
   const count = (field: 'query' | 'headers') => draft[field].filter(pair => pair.enabled && pair.name.trim()).length
   return <section className="http-pane http-request" aria-label="请求设置">
@@ -91,10 +94,10 @@ function RequestPanel({ draft, change }: { draft: SavedRequest; change: (patch: 
         </div>
         {draft.bodyType === 'none' ? <p className="dy-hint">不发送请求体。</p> :
           <textarea className="mono grow" data-testid="http-body" aria-label="请求体" autoComplete="off" spellCheck={false}
-            placeholder={draft.bodyType === 'json' ? '{\n  "name": "${env.NAME}"\n}' : '输入文本或引用 ${env.KEY}'}
+            placeholder={draft.bodyType === 'json' ? (temporary ? '{\n  "name": ""\n}' : '{\n  "name": "${env.NAME}"\n}') : (temporary ? '输入文本' : '输入文本或引用 ${env.KEY}')}
             value={draft.body} onChange={event => change({ body: event.target.value })} />}
       </div> : <p className="dy-hint">{draft.method} 不发送请求体。可在查询参数中传值。</p> :
-        <Pairs field={tab} pairs={draft[tab]} change={pairs => change({ [tab]: pairs })} />}
+        <Pairs field={tab} pairs={draft[tab]} temporary={temporary} change={pairs => change({ [tab]: pairs })} />}
     </div>
     <footer className="http-settings stack">
       <label className="row">超时
@@ -102,14 +105,16 @@ function RequestPanel({ draft, change }: { draft: SavedRequest; change: (patch: 
           value={draft.timeoutMs || ''} onChange={event => change({ timeoutMs: Number(event.target.value) })} />
         <small>ms</small><span className="grow" /><ShieldCheck size={14} /><small>校验证书 · 不跟随重定向</small>
       </label>
-      <small>凭证请用 <code>{'${env.KEY}'}</code> 引用当前环境变量。保存时保留原模板。</small>
+      {temporary ? <small>临时草稿只保留在内存中，打开项目或退出后清空。</small>
+        : <small>凭证请用 <code>{'${env.KEY}'}</code> 引用当前环境变量。保存时保留原模板。</small>}
     </footer>
   </section>
 }
 
 function Editor({ project, initialUrl, requestId }: Props) {
-  const saved = project.requests ?? []
-  const pending = draftsFor(project.id)
+  const projectId = project?.id ?? ''
+  const saved = project?.requests ?? []
+  const pending = draftsFor(projectId)
   const [draft, setDraft] = useState(() => {
     if (requestId) {
       const match = saved.find(item => item.id === requestId)
@@ -123,11 +128,11 @@ function Editor({ project, initialUrl, requestId }: Props) {
   const [busy, setBusy] = useState(false)
   const [configuring, configure] = useState(false)
   const [error, setError] = useState('')
-  const [result, setResult] = useState<(HttpResponse & { concealed: boolean })>()
+  const [result, setResult] = useState<DisplayResponse>()
   const active = useRef('')
   const selected = saved.some(item => item.id === draft.id)
-  const production = project.env === 'Production'
-  const profileId = project.httpProfiles?.[project.env]?.id
+  const production = project?.env === 'Production'
+  const profileId = project?.httpProfiles?.[project.env]?.id
 
   useEffect(() => {
     setBusy(false)
@@ -138,7 +143,7 @@ function Editor({ project, initialUrl, requestId }: Props) {
       active.current = ''
       if (id) void cancel(id).catch(() => {})
     }
-  }, [project.env, profileId])
+  }, [project?.env, profileId])
 
   const shortcut = useEffectEvent((event: KeyboardEvent) => {
     const action = requestShortcut(event)
@@ -158,13 +163,13 @@ function Editor({ project, initialUrl, requestId }: Props) {
 
   function change(patch: Partial<SavedRequest>) {
     const next = { ...draft, ...patch }
-    rememberDraft(project.id, next, draft)
+    rememberDraft(projectId, next, draft)
     setDraft(next)
     setError('')
   }
 
   function open(next: SavedRequest) {
-    forgetDraft(project.id, draft)
+    forgetDraft(projectId, draft)
     setDraft(next)
     setError('')
     setResult(undefined)
@@ -172,7 +177,7 @@ function Editor({ project, initialUrl, requestId }: Props) {
 
   function duplicate() {
     const next = duplicateRequest(draft, uid())
-    rememberDraft(project.id, next)
+    rememberDraft(projectId, next)
     setDraft(next)
     setError('')
     setResult(undefined)
@@ -187,6 +192,7 @@ function Editor({ project, initialUrl, requestId }: Props) {
   }
 
   function save() {
+    if (!project) return notify('临时请求不会保存。打开项目后可以创建请求模板。')
     try {
       const next = savedTemplate(draft, project)
       const requests = selected ? saved.map(item => item.id === next.id ? next : item) : [...saved, next]
@@ -199,6 +205,7 @@ function Editor({ project, initialUrl, requestId }: Props) {
   }
 
   async function remove() {
+    if (!project) return
     try {
       if (!await confirmAction('从当前项目删除此请求模板和未保存的修改？')) return
       editProject({ requests: saved.filter(item => item.id !== draft.id) }, project.id)
@@ -241,11 +248,11 @@ function Editor({ project, initialUrl, requestId }: Props) {
   return <section className="http-client" data-testid="http-client" aria-label="HTTP 调试器">
     <div className="http-layout">
       <div className="http-title row">
-        <h1>HTTP 调试器</h1><span className="http-project muted grow">{project.name}</span>
-        <span className={`http-env ${production ? 'danger' : 'accent'}`} data-testid="http-env">{project.env}</span>
+        <h1>HTTP 调试器</h1><span className="http-project muted grow">{project?.name}</span>
+        <span className={`http-env ${production ? 'danger' : 'accent'}`} data-testid="http-env">{project?.env ?? '临时请求'}</span>
         <button className="outline" data-testid="http-new" disabled={busy} onClick={() => choose()}><Plus size={15} />新建</button>
       </div>
-      <div className="http-library">
+      {project && <div className="http-library">
         <select aria-label="已保存的请求" data-testid="http-saved" value={dirty ? `draft:${draftIndex}` : selected ? draft.id : ''} disabled={busy}
           onChange={event => choose(event.target.value)}>
           <option value="">项目请求 · {saved.length}</option>
@@ -263,7 +270,7 @@ function Editor({ project, initialUrl, requestId }: Props) {
           data-testid="http-duplicate" onClick={duplicate}><CopyPlus /></button>
         <button className="icon" aria-label="删除请求" title="删除请求" disabled={busy || !selected}
           data-testid="http-delete" onClick={remove}><Trash2 /></button>
-      </div>
+      </div>}
       <div className="http-address row">
         <select aria-label="请求方法" className="mono" data-testid="http-method" disabled={busy}
           value={draft.method} onChange={event => change({ method: event.target.value as Method })}>
@@ -276,22 +283,23 @@ function Editor({ project, initialUrl, requestId }: Props) {
           <button className="primary" onClick={send} data-testid="http-send" title="发送请求（Ctrl+Enter）"
             aria-keyshortcuts="Control+Enter"><Send size={15} />发送</button>}
       </div>
-      <Scope project={project} draft={draft} busy={busy} configure={() => configure(true)}
-        inherit={inheritProfile => change({ inheritProfile })} />
-      {configuring && <ProfilePanel key={project.env} project={project} close={() => configure(false)} />}
+      {project ? <Scope project={project} draft={draft} busy={busy} configure={() => configure(true)}
+        inherit={inheritProfile => change({ inheritProfile })} /> :
+        <small className="http-scope">可直接请求完整地址。添加项目后可以保存模板、配置环境和复用凭据。</small>}
+      {project && configuring && <ProfilePanel key={project.env} project={project} close={() => configure(false)} />}
       {error && <p className="http-error danger" data-testid="http-error" role="alert">
         <span data-testid={result ? undefined : 'http-diagnosis'}>{error}</span>
       </p>}
       <div className="http-workspace">
         <fieldset disabled={busy} className="http-editor">
-          <RequestPanel key={draft.id} draft={draft} change={change} />
+          <RequestPanel key={draft.id} draft={draft} change={change} temporary={!project} />
         </fieldset>
-        <ResponsePanel result={result} busy={busy} />
+        <ResponsePanel result={result} busy={busy} temporary={!project} />
       </div>
     </div>
   </section>
 }
 
 export default function HttpClient({ project, initialUrl, requestId }: Props) {
-  return <Editor key={JSON.stringify([project.id, requestId, initialUrl])} project={project} initialUrl={initialUrl} requestId={requestId} />
+  return <Editor key={JSON.stringify([project?.id, requestId, initialUrl])} project={project} initialUrl={initialUrl} requestId={requestId} />
 }

@@ -19,6 +19,81 @@ const request = (patch: Partial<SavedRequest> = {}): SavedRequest => ({
   ...newRequest('template', '${env.BASE}/demo'), name: '接口测试', ...patch,
 })
 
+describe('临时 HTTP 请求', () => {
+  it('无需项目即可发送完整地址，保留查询与正文且不继承配置', () => {
+    const draft = request({
+      url: 'https://example.test/users', method: 'POST', inheritProfile: true,
+      query: [pair('q', '安 & B+#')], bodyType: 'json', body: '{"name":"demo"}',
+    })
+    const sent = prepareRequest(draft, undefined, 'once')
+    expect(sent).toMatchObject({
+      projectId: null, environment: 'Local', method: 'POST', body: draft.body,
+      headers: [['Content-Type', 'application/json']],
+    })
+    expect(new URL(sent.url).searchParams.get('q')).toBe('安 & B+#')
+    expect(sent).not.toHaveProperty('profileId')
+    expect(sent).not.toHaveProperty('variables')
+  })
+
+  it('拒绝相对路径和项目、环境变量', () => {
+    const url = 'http://127.0.0.1:8080/health'
+    const send = (patch: Partial<SavedRequest>) => prepareRequest(request({ url, ...patch }), undefined, 'once')
+    expect(() => send({ url: '/health' })).toThrow(/完整/)
+    expect(() => send({ url: `${url}/\${project.name}` })).toThrow(/变量/)
+    expect(() => send({ headers: [pair('Authorization', 'Bearer ${env.TOKEN}')] })).toThrow(/变量/)
+    expect(() => send({ query: [pair('env', '{{env.name}}')] })).toThrow(/变量/)
+  })
+
+  it('默认隐藏临时请求中手工填写的凭据回显', () => {
+    const sent = prepareRequest(request({
+      url: 'https://example.test/', headers: [pair('Authorization', 'Bearer once-only')],
+    }), undefined, 'once')
+    const shown = displayResponse({
+      status: 200, reason: 'OK', size: 9, elapsedMs: 10, lossy: false,
+      headers: [['X-Echo', 'once-only'], ['X-Other', 'public']], body: 'once-only',
+    }, undefined, sent)
+    expect(shown.concealed).toBe(true)
+    expect(shown.headers).toEqual([['X-Echo', '••••••'], ['X-Other', 'public']])
+    expect(shown.echoes).toEqual(['once-only'])
+  })
+
+  it('脱敏仅使用响应中实际回显的值，保留 JSON 转义写法', () => {
+    const sent = prepareRequest(request({
+      url: 'https://example.test/?token=query-value',
+      headers: [pair('Authorization', 'ApiKey header-value'), pair('X-Secret', 'unused-value')],
+    }), project, 'echo')
+    const shown = displayResponse({
+      status: 200, reason: 'OK', size: 106, elapsedMs: 1, lossy: false, headers: [],
+      body: '{"note":"head\\u0065r-value","other":"query-value","actual":"another-value","also":"header-value"}',
+    }, project, sent)
+    expect(shown.concealed).toBe(true)
+    expect(shown.echoes?.sort()).toEqual(['another-value', 'head\\u0065r-value', 'header-value', 'query-value'].sort())
+  })
+
+  it('凭据数量超限时禁止不完整的脱敏预览', () => {
+    const sent = prepareRequest(request({
+      url: 'https://example.test/', method: 'POST', bodyType: 'json',
+      body: JSON.stringify(Array.from({ length: 193 }, (_, index) => ({ token: `v${index}` }))),
+    }), undefined, 'limit')
+    const shown = displayResponse({
+      status: 200, reason: 'OK', size: 4, elapsedMs: 1, lossy: false, headers: [], body: 'v192',
+    }, undefined, sent)
+    expect(shown.concealed).toBe(true)
+    expect(shown.echoes).toBeNull()
+  })
+
+  it('响应中的转义符、非 BMP 字符和重复值仍可准确匹配', () => {
+    const sent = prepareRequest(request({
+      url: 'https://example.test/', query: [pair('token', '订单/42'), pair('apiKey', '密钥"甲')],
+    }), undefined, 'escaped')
+    const shown = displayResponse({
+      status: 200, reason: 'OK', size: 98, elapsedMs: 1, lossy: false, headers: [],
+      body: String.raw`{"trace":"𠀀","a":"\u8ba2单\/42","b":"密钥\"甲","c":"订单/42"}`,
+    }, undefined, sent)
+    expect(shown.echoes?.sort()).toEqual(['订单/42', String.raw`\u8ba2单\/42`, String.raw`密钥\"甲`].sort())
+  })
+})
+
 describe('HTTP 请求模板', () => {
   it('项目中仅保存原模板字段，发送值只包含本次使用的变量', () => {
     const template = request({
@@ -215,5 +290,6 @@ describe('按项目和环境复用 HTTP 请求', () => {
     }, context, sent)
     expect(result.concealed).toBe(true)
     expect(result.headers).toEqual([['X-Trace-Id', '••••••']])
+    expect(result.echoes).toEqual(['one-\\u006fff'])
   })
 })

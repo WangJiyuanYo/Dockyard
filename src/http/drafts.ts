@@ -2,6 +2,10 @@ import type { SavedRequest } from './model'
 
 const drafts = new Map<string, SavedRequest[]>()
 
+export function newRequest(id: string, url = ''): SavedRequest {
+  return { id, name: '', method: 'GET', url, query: [], headers: [], body: '', bodyType: 'none', timeoutMs: 15_000 }
+}
+
 export function draftsFor(projectId: string) {
   return drafts.get(projectId) ?? []
 }
@@ -11,7 +15,7 @@ export function clearDrafts(projectId: string) {
 }
 
 export function rememberDraft(projectId: string, draft: SavedRequest, previous?: SavedRequest) {
-  drafts.set(projectId, [draft, ...draftsFor(projectId).filter(item => item !== previous)])
+  drafts.set(projectId, projectId ? [draft, ...draftsFor(projectId).filter(item => item !== previous)] : [draft])
 }
 
 export function forgetDraft(projectId: string, draft: SavedRequest, removeTemplate = false) {

@@ -52,7 +52,7 @@ export async function verifyPortKill(page, { pid, step, screenshot, cancel, ipc 
       const kill = row.getByTestId('ports-kill')
       await kill.waitFor()
       assert.equal((await row.getAttribute('data-process')).toLowerCase(), name)
-      assert(await row.getByTestId('ports-http').isDisabled())
+      assert(await row.getByTestId('ports-http').isEnabled())
       assert(await kill.isEnabled())
       assert.equal(await row.getByTestId('ports-release').count(), 0)
       await screenshot(page, 'ports-external-light')

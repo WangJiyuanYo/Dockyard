@@ -31,7 +31,8 @@ const fromHistory = (run: Run, projectId: string): Script => ({
   ...blank(projectId), name: run.name, command: run.command, cwd: run.cwd, shell: run.shell,
 })
 
-function useTasks({ data, update, active }: Props, visible: boolean) {
+function useTasks({ data, update, active }: Props) {
+  const visible = useDocumentVisible()
   const [tasks, setTasks] = useState<Task[]>([])
   const [fault, setFault] = useState('')
   const [time, setTime] = useState(Date.now)
@@ -47,16 +48,16 @@ function useTasks({ data, update, active }: Props, visible: boolean) {
       show: items => { setTasks(items); setTime(Date.now()) },
     })
   }, [mode, running, latestId])
-  return { tasks, fault, time }
+  return { tasks, fault, time, visible }
 }
 
 export default memo(function Runner(props: Props) {
-  const visible = useDocumentVisible()
-  const runtime = useTasks(props, visible)
-  return <Panel key={props.context.projectId} {...props} {...runtime} active={props.active && visible} />
+  const runtime = useTasks(props)
+  return <Panel key={props.context.projectId} {...props} {...runtime} />
 })
 
-function Panel({ data, update, context, openRequest, active, tasks, fault, time }: Props & ReturnType<typeof useTasks>) {
+function Panel({ data, update, context, openRequest, active: open, tasks, fault, time, visible }: Props & ReturnType<typeof useTasks>) {
+  const active = open && visible
   const { projectId, env } = context
   const [tab, setTab] = useState<Tab>('scripts')
   const [draft, setDraft] = useState(() => blank(projectId))
@@ -365,7 +366,8 @@ function Panel({ data, update, context, openRequest, active, tasks, fault, time 
           {runDate(session.started)} · {session.environment} · {session.cwd} {session.command ? `› ${session.command}` : '正文未保留'}
         </div>
         {session.task || session.status === 'running'
-          ? <Output key={session.id} id={session.id} active={active} running={session.status === 'running'} />
+          ? <Output key={session.id} id={session.id} active={open} visible={visible} running={session.status === 'running'}
+            canMask={!!projectId && !!env && session.projectId === projectId && session.environment === env} />
           : <div className="dy-run-empty">仅保留执行记录，本次日志已释放</div>}
       </> : <div className="dy-run-empty"><Terminal />{tab === 'tasks' ? '从脚本页运行命令，任务将在后台继续执行' : '从左侧选择运行记录'}</div>}
     </section>

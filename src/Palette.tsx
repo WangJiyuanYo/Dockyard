@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { pinyin } from 'pinyin-pro'
-import { Bookmark, Box, Code2, FileCode2, Folder, FolderOpen, History, LayoutDashboard, Link2, Network, PlugZap, Search, Send, Server, Settings, ShipWheel, SquareTerminal, Terminal, Workflow, type LucideIcon } from 'lucide-react'
+import { Bookmark, Box, Code2, FileCode2, Folder, FolderOpen, History, LayoutDashboard, Link2, Network, PlugZap, ScanText, Search, Send, Server, Settings, ShipWheel, SquareTerminal, Terminal, Vault, Workflow, type LucideIcon } from 'lucide-react'
 import { addProject } from './Projects'
 import { current, focusItem, launch, navigate, openMcp, openRun, openTool, set, switchProject, update, useStore } from './store'
 import { mcpEntries } from './mcp/model'
@@ -43,7 +43,11 @@ export default function Palette({ discovered }: { discovered: Discovered[] }) {
       { id: 'kube', title: 'Kubernetes', category: '集群', extra: 'k8s kubectl kubctl kubeconfig KubeSphere Pod 多集群 连接 容器 版本管理 自动匹配', action: () => navigate('kube'), icon: ShipWheel },
       { id: 'ssh', title: 'SSH 服务器', category: '远程', extra: 'Linux 连接 密钥 密码 Java JVM jar 应用 端口 路径 Docker 容器 compose 服务', action: () => navigate('ssh'), icon: Server },
       { id: 'settings', title: '设置与主题', category: '偏好', action: () => navigate('settings'), icon: Settings },
+      { id: 'privacy', title: '私密空间 · 凭据库', category: '本机', extra: '用户名 密码 账号 连接信息 密钥 私钥 vault 保险箱', action: () => focusItem('privacy', ''), icon: Vault },
+      { id: 'mask', title: '文本脱敏与还原', category: '私密空间', extra: '隐私 屏蔽 日志 Magpie mask redact', action: () => focusItem('privacy', 'mask'), icon: ScanText },
       { id: 'ports', title: '端口管理', category: '本机', extra: 'port tcp udp pid kill 端口占用 结束进程', action: () => navigate('ports'), icon: Network },
+      { id: 'http', title: 'HTTP 调试', category: project ? '项目' : '临时请求', extra: 'api 请求 接口', action: () => navigate('http'), icon: Send },
+      { id: 'services', title: '服务编排', category: '项目', extra: '一键启动 服务组 services', action: () => navigate('services'), icon: Workflow },
     ]
     for (const item of data.projects) items.push({ id: item.id, title: item.name, category: '项目', extra: [item.path, item.group, ...item.tags].join(' '), action: () => switchProject(item.id), icon: Folder, prefix: '@' })
     for (const tool of tools) items.push({ id: tool.id, title: tool.name, category: '开发工具', extra: tool.keywords, action: () => openTool(tool.id), icon: tool.icon })
@@ -52,8 +56,6 @@ export default function Palette({ discovered }: { discovered: Discovered[] }) {
     for (const item of data.mcp.history.filter(entry => entry.projectId === data.current).slice(0, 20))
       items.push({ id: `call:${item.id}`, title: item.summary, category: 'MCP 历史', prefix: '/', action: () => openMcp(item.id), icon: History })
     if (project) {
-      items.push({ id: 'http', title: 'HTTP 调试', category: '项目', extra: 'api 请求 接口', action: () => navigate('http'), icon: Send })
-      items.push({ id: 'services', title: '服务编排', category: '项目', extra: '一键启动 服务组 services', action: () => navigate('services'), icon: Workflow })
       for (const item of project.requests ?? []) items.push({ id: item.id, title: item.name, category: `HTTP · ${item.method}`, action: () => focusItem('http', item.id), icon: Send })
       for (const item of project.servicePlans ?? []) items.push({ id: item.id, title: item.name, category: '服务编排', prefix: '>', action: () => focusItem('services', item.id), icon: Workflow })
       for (const item of project.snippets ?? []) items.push({ id: item.id, title: item.name, category: item.group || '项目片段', prefix: ':', action: () => set({ page: 'snippets', highlight: item.id }), icon: FileCode2 })

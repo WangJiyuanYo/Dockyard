@@ -26,11 +26,11 @@
 .dy-rail .dy-connected { position:absolute; right:5px; bottom:6px; width:6px; height:6px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 2px var(--rail) }
 .dy-rail .selected:before { position:absolute; content:''; width:2px; height:19px; background:var(--accent); left:-8px; border-radius:2px }
 .dy-rail svg { width:19px; height:19px }
-@media(max-height:690px) {
+@media(max-height:730px) {
   .dy-rail { gap:3px; padding-block:8px; overflow-y:auto }
   .dy-rail button { flex:none }
 }
-@media(max-height:610px) {
+@media(max-height:645px) {
   .dy-rail { gap:2px; padding-block:6px }
   .dy-rail button { height:33px }
 }

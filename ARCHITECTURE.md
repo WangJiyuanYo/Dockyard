@@ -14,6 +14,14 @@ React 负责可视状态和工具交互，Zustand 协调项目、历史与窗口
 
 个人单窗口工作区以 SQLite 单行事务持久化。`state(id INTEGER PRIMARY KEY, payload BLOB, updated INTEGER)` 内的版本化 JSON 先由当前 Windows 用户 DPAPI 加密，避免明文进入 SQLite 日志。项目以 UUID 标识，记录根目录、技术栈、五套环境变量、首选 IDE、备注、任务、资源与快照。历史记录通过项目 ID 关联。日志正文、工具原始响应与运行中的句柄不进入快照。窗口布局、主题及偏好和项目一起保存。外部编辑的代码只读，命令输出有独立的生命周期。
 
+## 私密空间与脱敏
+
+- `src/privacy` 只在页面组件内保留输入、预览、选区和回复。`private_list` 返回标识、显示名称、类型、范围、收藏和地址存在标志。`private_save` 仅更新用户提供的字段。私密内容不放进 Zustand、工作区 JSON、命令面板索引、工作现场或 MCP 工具清单。主窗口加载时请求关闭 WebView2 密码保存和表单自动填充。
+- `src-tauri/src/privacy` 在可见主窗口接收请求。前端先等待工作区保存，Rust 在 SQLite 事务中复核当前项目与环境。`private_entries(id, project, environment, payload)` 的全局行将两个范围列设为 `NULL`。身份、范围、名称、类型、收藏和正文一起经过 Windows 当前用户 DPAPI 加密，解密后校验标识与范围。工作区保存事务同时清理失去项目的记录。
+- `private_mask` 对当前范围的已存值用分批 Aho-Corasick 查找，按需追加格式规则。合并相交范围后按原文切片生成随机占位符。预览内的手动选区按字面匹配，已有占位符不参与替换。`sessions` 允许最多四个并行预览，按 UUID 和作用域隔离。15 分钟到期，补充选区不会续期。关闭预览调用 `private_forget`，收起到托盘、页面重载和窗口销毁时 Rust 主动清理。
+- `private_list` 对不可解密的条目仅返回不可用标记。`private_mask` 对相同范围的凭据保持完整读取要求，并接受 HTTP 当前视图中已识别的回显值。异步请求登记映射前检查会话版本，避免清空后旧任务再次插入。
+- `private_copy` 和 `private_restore` 需要系统对话框确认，确认后复查范围和会话。复制前再次检查字段值和确认文本。还原仅扫描一次，校验全部占位符及最终输出尺寸。两者直接在 Rust 中写入 Win32 剪贴板，只向前端返回布尔值。先写入历史与云排除标志，再写 Unicode 文本。清理前同时核对窗口句柄、随机标记和剪贴板序列号，标记读取暂时失败时有限重试，拒绝覆盖后来的值。
+
 ## 交付顺序与验证
 
 1. 建立信息架构、数据边界和安全默认值，检查本机编译条件。
@@ -35,8 +43,8 @@ React 负责可视状态和工具交互，Zustand 协调项目、历史与窗口
 | Rust | `workspace` | 限额扫描、只读 Git、事件合并、分类型启动 |
 | Rust | `storage.rs`、`dialogs.rs` | DPAPI、SQLite、原生选择与确认、受限文本导出 |
 | Rust + React | `runner` | 受管进程、独立输出管道、内存日志、虚拟列表 |
-| Rust + React | `ports.rs`、`ports/` | Windows IP Helper 读取本机绑定，关联进程与任务，按项目打开 HTTP 编辑器 |
-| Rust + React | `http_client.rs`、`http/` | 请求模板、受限 reqwest 客户端、原生确认、取消和响应展示 |
+| Rust + React | `ports.rs`、`ports/` | Windows IP Helper 读取本机绑定，关联进程与任务，向 HTTP 编辑器传递本机地址 |
+| Rust + React | `http_client.rs`、`http/` | 临时请求、项目模板、受限 reqwest 客户端、原生确认、取消和响应展示 |
 | Rust + React | `runner/services.rs`、`services/` | 脚本引用、顺序启动、就绪检查、事件回传和失败回收 |
 | Rust + React | `mcp` | rmcp 会话、按需发现、参数校验、可信操作边界及多视图结果 |
 | Rust + React | `kube` | 本机文件探测、受限 kubectl 进程、连接与请求的生命周期、资源及日志查询、变更确认 |
@@ -133,6 +141,8 @@ React 负责可视状态和工具交互，Zustand 协调项目、历史与窗口
 
 ## 联调模块
 
+- `requiresProject` 标识必须依赖项目的页面。首次选择项目时，`switchProject` 保留这些页面和 HTTP 编辑器，清空临时草稿及选中条目。已有项目间切换仍返回首页。
+- 临时 HTTP 请求只使用完整地址，发送 `projectId: null` 且不传 `profileId`。`http/drafts.ts` 为临时模式保留一份独立的内存草稿。项目模式按项目 ID 隔离多份草稿。Rust 加载凭据前要求有效项目 ID。
 - `http_save_profile` 只接受主窗口的输入。`http_client/profiles.rs` 检查字段与总大小，将随机 ID、项目 UUID、环境、规范化目标源、公共头及令牌组成独立 DPAPI 密文。编辑时仅允许复用相同项目、环境、源和名称下的值。前端拿到 Base URL、配置 ID、头名称、启用标记和是否有令牌。`save_state` 在同一事务内写入工作区与独立密文，并回收替换、移除或已删项目的旧记录。
 - `http_send` 先构造受限请求，随后按配置 ID 解密、重新核对范围并按名称合并。跨源、错误环境、已回收 ID 都不能读取对应凭据。用户显式请求头优先。合并后仍限制行数和字节数，检查方法覆盖头并执行原生确认。已识别的凭据回显在返回 WebView 前遮盖。响应仅留在当前编辑页。
 - `list_ports` 在阻塞线程读取 IPv4/IPv6 的 TCP 监听和 UDP 绑定。进程表提供名称，`IsProcessInJob` 识别任务树。前端确认释放后复查新快照，调用 `runner_stop` 时只传任务 ID。

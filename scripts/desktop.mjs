@@ -27,8 +27,10 @@ const versions = process.argv.includes('--versions')
 const operations = process.argv.includes('--operations')
 const agents = process.argv.includes('--agents')
 const http = process.argv.includes('--http')
+const privacy = process.argv.includes('--privacy')
+assert(!privacy || process.argv.length === 3, '私密空间测试需要独立运行')
 assert(!http || process.argv.length === 3, 'HTTP 与工具箱专项需要独立运行')
-const sensitive = agents || http
+const sensitive = agents || http || privacy
 assert(!agents || (process.argv.includes('--dialogs') && process.argv.slice(2).every(flag => ['--agents', '--dialogs'].includes(flag))),
   'UI30 需要单独运行 --dialogs --agents')
 assert(!ssh || (dialogs && !versions && !operations), 'UI26–UI29 需要单独运行 --ssh --dialogs')
@@ -42,6 +44,7 @@ async function report(status, error) {
   const data = JSON.stringify({ started, status, dialogs, versions, operations, ssh, agents: agents || undefined, metrics, results, failure }, null, 2)
   if (agents) return writeFile(resolve(output, 'desktop-agents.json'), data)
   if (http) return writeFile(resolve(output, 'desktop-http.json'), data)
+  if (privacy) return writeFile(resolve(output, 'desktop-privacy.json'), data)
   await writeFile(resolve(output, 'desktop-results.json'), data)
   const suite = ssh ? 'ssh' : operations ? 'operations' : versions ? 'versions' : connectionsOnly ? 'connections' : 'full'
   await writeFile(resolve(output, `desktop-${suite}.json`), data)
@@ -58,7 +61,7 @@ async function step(name, check) {
     throw error
   }
 }
-if (!agents) await rm(resolve(output, 'failure.png'), { force: true })
+if (!sensitive) await rm(resolve(output, 'failure.png'), { force: true })
 await report('running')
 const screenshot = (page, name, mask = []) => page.screenshot({ scale: 'css', path: resolve(output, `${name}.png`), mask })
 const ipc = (page, command, args) => page.evaluate(([cmd, data]) => window.__TAURI_INTERNALS__.invoke(cmd, data), [command, args])
@@ -116,7 +119,7 @@ async function run(check, kubeEnv = kubeQaEnv, args = []) {
   }
 }
 
-async function resetProjects(page, beforeImport) {
+async function resetProjects(page, beforeImport, destination = '.dy-dashboard') {
   const raw = JSON.parse(await ipc(page, 'load_state'))
   if (raw) {
     await ipc(page, 'save_state', { payload: JSON.stringify({
@@ -132,7 +135,7 @@ async function resetProjects(page, beforeImport) {
   }
   await beforeImport?.()
   await ipc(page, 'plugin:event|emit', { event: 'tauri://drag-drop', payload: { paths: [resolve('.'), resolve('src-tauri')], position: { x: 50, y: 50 } } })
-  await page.locator('.dy-dashboard').waitFor()
+  await page.locator(destination).waitFor()
 }
 
 if (!sensitive) await run(async (page, pid) => {
@@ -229,6 +232,10 @@ if (!sensitive && !connectionsOnly) await run(async page => {
   if (process.env.DOCKYARD_QA_HOLD) await delay(Number(process.env.DOCKYARD_QA_HOLD))
 })
 try {
+  if (privacy) {
+    const { verifyPrivacy } = await import('./privacy-desktop.mjs')
+    await verifyPrivacy({ run, step, ipc, screenshot, resetProjects, phase: name => { agentPhase = name } })
+  }
   if (http) {
     const { verifyHttpProfiles } = await import('./http-desktop.mjs')
     await verifyHttpProfiles({ run, step, ipc, screenshot, resetProjects, phase: name => { agentPhase = name } })
@@ -259,8 +266,8 @@ try {
   }
   if (!agents) await step('UI16 无未捕获异常或 WebView 控制台错误', async () => assert.deepEqual(errors, []))
 } catch (error) {
-  const location = sensitive && error?.stack?.match(/\b(?:(?:agent|http)-)?desktop\.mjs:\d{1,5}:\d{1,4}\b/)?.[0]
-  const failure = sensitive ? new Error(`${http ? 'HTTP 专项' : 'UI30'}失败（${agentPhase}）${location ? ` scripts/${location}` : ''}`) : error
+  const location = sensitive && error?.stack?.match(/\b(?:(?:agent|http|privacy)-)?desktop\.mjs:\d{1,5}:\d{1,4}\b/)?.[0]
+  const failure = sensitive ? new Error(`${privacy ? '私密空间' : http ? 'HTTP 专项' : 'UI30'}失败（${agentPhase}）${location ? ` scripts/${location}` : ''}`) : error
   await report('failed', failure)
   throw failure
 }

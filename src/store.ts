@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { invoke } from '@tauri-apps/api/core'
 import { desktop, failure, notify, pickPath } from './bridge'
-import { capture, initial, newProject, pathKey, type Data, type Inspection, type Page, type Project } from './model'
+import { capture, initial, newProject, pathKey, requiresProject, uid, type Data, type Inspection, type Page, type Project } from './model'
+import { clearDrafts, newRequest, rememberDraft } from './http/drafts'
 
 type Request = { id: string; seq: number }
 type State = {
@@ -39,8 +40,13 @@ export function palette(prefix = '') { set({ prefix, modal: 'palette' }) }
 export function openTool(tool: string) { set({ page: 'tools', tool, modal: null }) }
 export function openMcp(id: string) { set({ page: 'mcp', mcpRequest: { id, seq: Date.now() }, modal: null }) }
 export function openRun(id = '') { set({ panel: 'runs', runRequest: { id, seq: Date.now() }, modal: null }) }
-export function focusItem(page: 'http' | 'services' | 'ports', highlight: string) {
+export function focusItem(page: 'http' | 'services' | 'ports' | 'privacy', highlight: string) {
   set(state => ({ page, highlight, modal: null, focusSequence: state.focusSequence + 1 }))
+}
+export function openPortRequest(url: string) {
+  if (current(get().data)) return focusItem('http', url)
+  rememberDraft('', newRequest(uid(), url))
+  navigate('http')
 }
 export function favoriteTool(id: string) {
   update(({ favorites }) => ({ favorites: favorites.includes(id) ? favorites.filter(key => key !== id) : [...favorites, id] }))
@@ -74,10 +80,14 @@ export function snapshot(name?: string) {
   if (name) notify('已保存工作现场')
 }
 export function switchProject(id: string) {
-  if (get().data.current === id) return navigate('home')
+  const { page, data } = get()
+  if (data.current === id) return navigate('home')
+  const first = !!id && !current(data)
+  if (first) clearDrafts('')
+  const destination = first && (requiresProject(page) || page === 'http') ? page : 'home'
   snapshot()
   update(data => ({ current: id, projects: data.projects.map(project => project.id === id ? { ...project, visited: Date.now() } : project) }))
-  set({ info: undefined, error: '', page: 'home', modal: null, mcpRequest: null, runRequest: null, highlight: '', panel: id ? get().panel : null })
+  set({ info: undefined, error: '', page: destination, modal: null, mcpRequest: null, runRequest: null, highlight: '', panel: id ? get().panel : null })
   void refresh(true)
 }
 export async function discover(scan: boolean) {

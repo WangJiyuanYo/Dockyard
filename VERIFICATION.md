@@ -32,11 +32,58 @@
 | `release/Dockyard_0.9.0.exe` | 23,085,568 | `3A840412EBD1D5D42B97E2060D023D19CD253B6036B8964627217BB5E14C421A` |
 | `release/Dockyard_0.10.0_x64-setup.exe` | 6,210,839 | `F6EFC3137BECB44AD5D79EE9A0C953568A6B12659CC73941E65BFE9CFF6A70CC` |
 | `release/Dockyard.exe` 与 `release/Dockyard_0.10.0.exe` | 23,427,072 | `E1BD147C25C562D048A1522FDCB8D7AC5377702F892453C62D49707C9F9421E9` |
+| `release/Dockyard_0.12.0_x64-setup.exe` | 6,740,347 | `619F3F2882BEF1C8FC5AD05EFF2DDCDD77408B492ECD83E90296E2D1301541ED` |
+| `release/Dockyard_0.12.0.exe` | 25,880,064 | `30F960211E89A1606C29B67417531624C9060AEB450FA09F9F3960E4933CF05C` |
+| `release/Dockyard_0.12.1_x64-setup.exe` | 6,742,621 | `293A8F39DE35E0E6DDCBEE141E2B749FB096B573E96F9DAEA2523DBE50D07044` |
+| `release/Dockyard_0.12.1.exe` | 25,880,064 | `18A7FAB3AF506D56D94F645A1C6953604CC3166056382FC696015B8869760C9A` |
+| `release/Dockyard_0.12.2_x64-setup.exe` | 6,764,044 | `D24F14F2A995A61DCE7607BAC9D77EEE403E68872F6DEA9B54F21C41B155AD3E` |
+| `release/Dockyard_0.12.2.exe` | 25,872,896 | `28983129290DE4AA821A15E7D60E153D33D2D1ED7CC062927B6CCE6753A84642` |
 | `release/tools/kubectl.exe`，独立可选组件 | 62,341,120 | `C3E0E4E867CB37AA0E84CB40D7A371701381D9D456798D5FA723DC3B440FBD63` |
 
 正式 NSIS 构建标识为 `dev.dockyard.workbench`。桌面回归使用独立 QA 标识，未在用户系统执行安装、升级或卸载，安装包未签名。
 
 0.3.0 完成 QA 验证后重新执行 `npm run tauri -- build --ci --bundles nsis`。核对 `installer.nsi` 中的版本和应用标识，以及安装器和可执行文件的 Windows 产品版本。正式程序含正式标识，未出现 QA 标识。0.2.0 旧程序按原哈希保留。
+
+## 0.12.2 临时请求与凭据保护
+
+2026 年 12 月 27 日在 Windows x64 上使用独立 QA 数据目录验证。本页校验值和耗时只适用于本机构建，GitHub Actions 构建另附 `SHA256SUMS.txt`。
+
+| 范围 | 结果 |
+| --- | --- |
+| 单元与协议 | Vitest 29 个文件共 381 项通过，真实 stdio 和回环 Streamable HTTP 测试各 1 项通过。Rust Release 216 项通过。两项 Kubernetes 官方联网测试、签名产物校验、独立窗口站剪贴板测试共 4 项默认忽略。格式、全目标 Clippy 严格检查、TypeScript 和 Vite 构建通过 |
+| 界面与桌面 | Edge 的 MCP、运行面板和服务组测试通过。真实 WebView2 主流程与 6 组专项覆盖 UI01–UI36，去重后 36 项全部通过。`qa-output/` 中的 `desktop-full.json`、`desktop-agents.json`、`desktop-http.json`、`desktop-privacy.json`、`desktop-ssh.json`、`desktop-versions.json` 和 `desktop-operations.json` 分别记录结果 |
+| 连接专项 | SSH 验证密码与密钥、MCP 共享和重启后的凭据复用及删除。kubectl 验证缓存的 v1.20.15 校验值、上下文切换、两个回环集群的授权隔离和生产变更确认。未访问真实业务集群 |
+| HTTP 回归 | UI36 验证没有项目时两个入口各自打开对应页面。从端口带入地址后不编辑就切页，返回时仍保留新地址。第一次手动 GET 不带旧认证头或租户头，第二次手动设置随机令牌，服务回显的令牌未出现在脱敏预览中。预览未触发额外请求 |
+| 本机观察 | 主流程首屏 905、1,417 ms，切换项目 125 ms。常驻 Agent 专项有两次首屏超过 1.5 秒，最高 1,882 ms。仅托盘时采样到 1 个进程，工作集 21.7 MiB，CPU 0% |
+| 打包 | 安装版与免安装版的产品版本均为 0.12.2。7-Zip 校验 NSIS 内 9 个文件通过。两个程序均为正式标识，包含 QA 验证过的全部 59 个 JS 和 CSS 文件名，仅有 3 字节发行类型标识差异 |
+
+## 0.12.1 空工作区导航
+
+2026 年 12 月 27 日在 Windows x64 的独立 QA 工作区复现旧版问题。未添加项目时，依次点击 HTTP 调试和服务编排，两次标题都是「从一个本地项目开始」。修复后分别显示「HTTP 调试器」和「服务编排」。
+
+| 范围 | 结果 |
+| --- | --- |
+| 单元与协议 | Vitest 29 个文件共 374 项通过。真实 stdio 和回环 Streamable HTTP 各 1 项通过。Rust Release 205 项通过，4 项按默认设置忽略，涉及联网校验、签名产物和独立剪贴板。格式检查及全目标 Clippy 严格检查通过 |
+| UI36 | 从侧栏、命令面板和快捷键进入各页。临时请求拦截相对路径，从端口带入地址时没有发送。手动发送后本机服务只收到一次 GET，无认证头和之前填写的租户头，返回 200。切页恢复编辑内容，首次添加项目后停留在服务编排，项目请求地址为空 |
+| 其他回归 | Edge 模拟 IPC 的 MCP、运行面板和服务组测试通过。真实 WebView2 的 UI01–UI23、UI31–UI36 共 29 个不同用例通过，包括小窗口、项目隔离、取消请求、编排及重启。报告见 `qa-output/desktop-results.json`、`qa-output/desktop-http.json` 和 `qa-output/desktop-privacy.json` |
+| 打包 | Windows 安装包与免安装版产品版本均为 0.12.1。7-Zip 校验安装包内 9 个文件通过。两个程序均使用正式标识，9 个相关前端资源的文件名与 QA 构建一致。程序仅有 3 字节发行类型标识差异，分别为 `NSS` 和 `UNK` |
+
+## 0.12.0 私密空间
+
+2026 年 12 月 27 日在 Windows x64 上使用独立 QA 应用和临时数据。正式用户的凭据库不参与测试。
+
+| 范围 | 结果 |
+| --- | --- |
+| 前端与 MCP 协议 | Vitest 29 个文件，363 项通过，其中 9 项覆盖私密空间。另有真实 stdio 和回环 Streamable HTTP 测试各 1 项通过 |
+| Rust Release | 205 项通过，其中私密空间 38 项。默认忽略两项联网版本检查、签名产物检查和独立剪贴板测试。格式检查及全目标 Clippy 严格检查通过 |
+| Edge | MCP 结果和 2 万行虚拟日志的预览按钮在模拟 IPC 下可用。关闭后原展示和筛选保持不变，服务组回归通过 |
+| 桌面主流程 | UI01–UI23 及常驻 Agent UI30 通过。HTTP UI31–UI33 通过，筛选后只预览当前结果，不重复发送请求 |
+| 集群 | UI24、UI25 通过。使用本机回环服务与已校验的 `v1.20.15` 客户端缓存，验证版本切换、授权隔离和变更确认，未重新下载客户端 |
+| SSH | UI26–UI29 使用本机临时 SSH 服务通过，包含密码、密钥、加密保存、跨进程复用、轮换和忘记凭据 |
+| 私密空间 | UI34、UI35、UI16 通过。验证四类条目、整段粘贴 65,537 字节后拒绝保存且保留输入、项目及环境隔离、重启读取、原生确认取消、选区补充、还原校验和映射清理。检查了 860 × 600 窗口中的操作按钮 |
+| Windows 打包 | `npm run tauri -- build --ci --bundles nsis -- --locked` 成功。7-Zip 检查 9 个安装包内文件通过。安装包和免安装版产品版本均为 0.12.0，内嵌应用标识正确。两个程序仅有 Tauri 的 3 字节发行类型标识不同，免安装版为 `UNK`，安装包内为 `NSS` |
+
+剪贴板清理策略通过 8 个确定性测试。单独尝试真实 Win32 测试时，指定名称创建独立窗口站被拒绝，系统分配的名称已被使用。测试在操作剪贴板前停止，未验证真实复制后的 30 秒自动清除及替换内容保留。桌面测试替换了普通预览的复制函数，凭据和还原结果的真实确认框只验证取消。
 
 ## 0.10.0 轻量常驻与多环境 HTTP 调试
 

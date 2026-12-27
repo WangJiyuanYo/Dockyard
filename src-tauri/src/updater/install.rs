@@ -72,6 +72,8 @@ pub(super) fn confirm_and_install(
         return Err(SIGNATURE.into());
     }
     pending.update.verify(&bytes).map_err(|_| SIGNATURE)?;
+    crate::privacy::clipboard::clear_pending();
+    window.state::<crate::privacy::Sessions>().clear();
     if local.portable {
         let exe = tauri::utils::platform::current_exe().map_err(|_| WRITE)?;
         replace_portable(&exe, &local.version, &bytes)?;

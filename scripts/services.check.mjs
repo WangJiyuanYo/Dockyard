@@ -86,7 +86,7 @@ const bundle = await build({
           <button onClick={() => { navigate('services'); set({ panel: null }) }}>返回编排</button>
           <section style={{height: 480}}>
             {page === 'ports'
-              ? <Ports project={current} initialQuery={highlight} onHttp={() => {}} />
+              ? <Ports initialQuery={highlight} onHttp={() => {}} />
               : <Services project={current} context={context} focus="" />}
           </section>
           <section style={{height: 290}} hidden={!panel}>

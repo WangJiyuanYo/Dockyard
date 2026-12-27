@@ -5,6 +5,7 @@ mod http_client;
 mod kube;
 mod mcp;
 mod ports;
+mod privacy;
 mod runner;
 mod ssh;
 mod storage;
@@ -36,6 +37,7 @@ fn main() {
         .manage(kube::Kube::default())
         .manage(ssh::Ssh::default())
         .manage(storage::Vault::default())
+        .manage(privacy::Sessions::default())
         .setup(move |app| {
             if tray_only {
                 let handle = app.handle();
@@ -51,7 +53,14 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == "main"
+                && matches!(event, tauri::WindowEvent::CloseRequested { .. })
+            {
+                privacy::clipboard::clear_pending();
+            }
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                window.state::<privacy::Sessions>().clear();
+                privacy::clipboard::clear_pending();
                 window.state::<mcp::host::Host>().clear();
                 window.state::<agents::Agents>().shutdown();
                 window.state::<kube::Kube>().clear();
@@ -62,6 +71,9 @@ fn main() {
             if webview.label() == "main"
                 && payload.event() == tauri::webview::PageLoadEvent::Started
             {
+                #[cfg(windows)]
+                privacy::disable_autofill(webview);
+                webview.state::<privacy::Sessions>().clear();
                 webview.state::<mcp::host::Host>().clear();
                 webview.state::<kube::Kube>().clear();
                 webview.state::<ssh::Ssh>().clear();
@@ -72,6 +84,13 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             storage::load_state,
             storage::save_state,
+            privacy::private_list,
+            privacy::private_save,
+            privacy::private_delete,
+            privacy::private_copy,
+            privacy::private_mask,
+            privacy::private_restore,
+            privacy::private_forget,
             updater::updater_info,
             updater::updater_check,
             updater::updater_download,

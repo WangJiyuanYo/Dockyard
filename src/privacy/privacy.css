@@ -1,0 +1,69 @@
+.pv-page .dy-title { margin-bottom:14px }
+.pv-page .dy-title p { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.pv-security { color:var(--accent); flex:none }
+.pv-tabs { border-bottom:1px solid var(--border); gap:18px; margin-bottom:18px }
+.pv-tabs button { border:0; border-radius:0; color:var(--muted); padding:10px 2px; border-bottom:2px solid transparent }
+.pv-tabs button[aria-pressed=true] { color:var(--accent); border-bottom-color:var(--accent) }
+.pv-toolbar { margin-bottom:16px }
+.pv-toolbar .dy-find { flex:1; min-width:100px; padding-block:1px }
+.pv-toolbar select { font-size:12px }
+.pv-library { display:grid; grid-template-columns:minmax(184px,31%) minmax(0,1fr); border-block:1px solid var(--border) }
+.pv-library nav { padding:12px 12px 12px 0; border-right:1px solid var(--border); max-height:max(340px,calc(100vh - 326px)); overflow:auto }
+.pv-library nav button { padding:10px 12px; width:100%; gap:10px; margin-bottom:3px }
+.pv-library nav small { margin-top:4px; gap:4px }
+.pv-library nav strong { font-weight:500 }
+.pv-details { padding:20px 0 16px 26px; min-height:335px; gap:8px }
+.pv-fields { margin:10px 0 6px; border:1px solid var(--border); background:var(--panel); border-radius:6px }
+.pv-fields>.row { padding:12px 16px }
+.pv-fields>.row+.row { border-top:1px solid var(--border) }
+.pv-fields button { font-size:12px; background:var(--bg) }
+.pv-bullets { letter-spacing:3px; font-size:14px; color:var(--muted); user-select:none }
+.pv-delete { margin-top:auto; padding-top:16px; justify-content:end }
+.pv-foot { color:var(--muted); font-size:12px; margin-top:18px }
+.pv-empty { border-block:1px solid var(--border); padding:38px 14px; gap:8px; align-items:center; text-align:center }
+.pv-examples { text-align:left; width:min(540px,100%); display:grid; grid-template-columns:1fr 1fr; column-gap:24px; margin-top:16px }
+.pv-examples>div { padding:12px 0; border-top:1px solid var(--border) }
+.pv-examples strong { flex:none; font-size:12px }
+.pv-edit fieldset { gap:10px }
+.pv-edit .pv-choices { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin-bottom:4px }
+.pv-edit .pv-choices button { padding:8px 2px; font-size:12.5px }
+.pv-edit .pv-input>input,.pv-edit .pv-input>textarea { width:100%; margin-top:4px; background:var(--bg) }
+.pv-edit .pv-input .pv-covered { -webkit-text-security:disc }
+.pv-edit .pv-input textarea { max-height:26vh; overflow-wrap:anywhere }
+.pv-edit label.row>input[type=checkbox] { width:14px; margin:0 }
+.pv-edit .pv-input input::-ms-reveal { display:none }
+.pv-mask { gap:12px }
+.pv-mask>.mono,.pv-preview { border:1px solid var(--border); background:var(--panel); padding:16px; border-radius:6px; min-height:210px; height:clamp(220px,43vh,530px); line-height:1.8; resize:vertical; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; tab-size:4 }
+.dy-modal .pv-mask>.mono,.dy-modal .pv-preview { background:var(--bg); height:32vh }
+.pv-warning { font-size:12px; color:var(--warn) }
+@media (max-height:720px) {
+  .pv-page { padding-block:14px }
+  .pv-page .dy-title,.pv-toolbar,.pv-tabs { margin-bottom:9px }
+  .pv-tabs button { padding-block:6px }
+  .pv-mask,.pv-edit fieldset { gap:8px }
+  .pv-mask>.mono { min-height:135px; height:clamp(150px,30vh,215px); padding:10px 12px; line-height:1.65 }
+  .pv-foot { margin-top:10px }
+  .pv-details { padding-block:10px; min-height:280px }
+  .pv-fields { margin-block:4px }
+  .pv-fields>.row { padding-block:8px }
+  .pv-delete { padding-top:6px }
+  .pv-library nav { max-height:320px }
+  .pv-edit .pv-input>input { margin-top:0; padding-block:5px }
+  .dy-modal:has(.pv-edit) { max-height:94vh; padding:14px 18px; gap:10px }
+}
+@container (max-width:680px) {
+  .pv-examples { grid-template-columns:1fr; max-width:310px }
+  .pv-details { padding-left:14px }
+  .pv-fields>.row { padding:10px }
+  .pv-library nav { padding-right:6px }
+  .pv-library nav button { padding:10px 7px }
+  .pv-security { font-size:11px }
+  .pv-toolbar { flex-wrap:wrap }
+  .pv-fields button svg { display:none }
+}
+@container (max-width:510px) {
+  .pv-library { grid-template-columns:minmax(0,1fr) }
+  .pv-library nav { max-height:160px; border-right:0; border-bottom:1px solid var(--border) }
+  .pv-details { padding-left:0 }
+  .pv-security { display:none }
+}

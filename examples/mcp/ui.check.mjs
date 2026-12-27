@@ -10,8 +10,10 @@ import React, { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import Hub from '/src/mcp/index.tsx'
 import { emptyMcp } from '/src/mcp/model.ts'
+import { setTrayHidden } from '/src/visibility.ts'
 import '/src/base.css'
 
+window.setTrayHidden = setTrayHidden
 function App() {
   const [data, update] = useState(emptyMcp)
   const [env, setEnv] = useState('Local')
@@ -61,11 +63,18 @@ test('MCP Hub · 严格 CSP、发现事件、表单、快捷方式与会话隔�
     })
   })
   await page.addInitScript(() => {
+    window.isTauri = true
     window.calls = []
+    window.setHidden = hidden => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
     window.addEventListener('dockyard-mcp-tools', event => { window.tools = event.detail })
     window.__TAURI_INTERNALS__ = {
       async invoke(command, args) {
         window.calls.push({ command, args })
+        if (command === 'private_mask') return { text: args.text, hits: 1, distinct: 1, session: `preview-${window.calls.length}` }
+        if (command === 'private_forget') return
         if (command === 'mcp_connect') return { protocolVersion: '2025-11-25', capabilities: { tools: {} } }
         if (command === 'mcp_status') return true
         if (args.request?.method === 'tools/list') return [{
@@ -95,11 +104,42 @@ test('MCP Hub · 严格 CSP、发现事件、表单、快捷方式与会话隔�
   await button('调用工具').click()
   await page.getByText('执行成功').waitFor()
   await page.locator('.mh-result').getByText('main').waitFor()
+  const mask = button('脱敏预览当前结果')
+  const search = page.getByPlaceholder('搜索响应内容，最多显示 200 行')
+  await mask.click()
+  const preview = page.getByTestId('private-preview')
+  assert.match(await preview.inputValue(), /nested-ok/)
+  await page.keyboard.press('Escape')
+  await preview.waitFor({ state: 'detached' })
+  await page.waitForFunction(() => window.calls.some(item => item.command === 'private_forget'))
+  await search.fill('NESTED-OK')
+  const filtered = await page.locator('.mh-result pre').textContent()
+  assert.match(filtered, /nested-ok/)
+  assert.doesNotMatch(filtered, /main/)
+  await mask.click()
+  assert.equal(await preview.inputValue(), filtered)
+  assert.equal(await page.evaluate(() => window.calls.findLast(item => item.command === 'private_mask').args.text), filtered)
+  await page.evaluate(() => window.setHidden(true))
+  await page.locator('.mh-result').waitFor({ state: 'detached' })
+  await page.evaluate(() => window.setHidden(false))
+  await page.locator('.mh-result').waitFor({ state: 'attached' })
+  assert.equal(await preview.inputValue(), filtered)
+  assert.equal(await page.evaluate(() => window.calls.filter(item => item.command === 'private_forget').length), 1)
+  await page.evaluate(() => window.setTrayHidden(true))
+  await preview.waitFor({ state: 'detached' })
+  await page.waitForFunction(() => window.calls.filter(item => item.command === 'private_forget').length === 2)
+  await page.evaluate(() => window.setTrayHidden(false))
+  assert.equal(await search.inputValue(), 'NESTED-OK')
+  await search.fill('absent-value')
+  await page.locator('.mh-result').getByText('没有匹配内容', { exact: true }).waitFor()
+  assert.ok(await mask.isDisabled())
+  assert.equal(await page.evaluate(() => window.calls.filter(item => item.command === 'private_mask').length), 2)
+  await search.fill('')
   await button('表格').click()
   await page.locator('.mh-result td').filter({ hasText: 'nested-ok' }).waitFor()
   await button('树形').click()
   await page.locator('.mh-result summary').filter({ hasText: 'rows' }).click()
-  await page.getByPlaceholder('搜索响应内容，最多显示 200 行').fill('nested-ok')
+  await search.fill('nested-ok')
   await page.locator('.mh-result pre').filter({ hasText: 'nested-ok' }).waitFor()
   await button('保存模板').click()
   await button('保存').click()

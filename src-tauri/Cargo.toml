@@ -1,6 +1,6 @@
 [package]
 name = "dockyard"
-version = "0.11.0"
+version = "0.12.2"
 edition = "2021"
 
 [build-dependencies]
@@ -12,6 +12,8 @@ tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls", "system-proxy"] }
 semver = "1"
+aho-corasick = "1"
+regex = "1"
 base64 = "0.23"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
@@ -36,7 +38,10 @@ minisign-verify = "0.3.2"
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
 windows-core = "0.62"
-windows-sys = { version = "0.61", features = ["Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Security_Cryptography", "Win32_System_Memory", "Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_SystemInformation", "Win32_Globalization"] }
+windows-sys = { version = "0.61", features = ["Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Security_Cryptography", "Win32_System_Memory", "Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_SystemInformation", "Win32_Globalization", "Win32_System_DataExchange", "Win32_UI_WindowsAndMessaging", "Win32_System_Ole"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_System_StationsAndDesktops"] }
 
 [profile.release]
 strip = true

@@ -15,7 +15,7 @@
 npm run test:all
 ```
 
-该命令依次运行前端与 Node、Rust、Edge、QA 构建、常规桌面回归、常驻 Agent 和 HTTP 专项，失败时停止。Kubernetes 版本、多集群操作和 SSH 专项可按下表单独运行。单独复测桌面操作时，产品源码变动后应先重建 QA 程序。不要同时运行多个 QA 实例。
+该命令依次运行前端与 Node、Rust、Edge、QA 构建、常规桌面回归、常驻 Agent、HTTP 和私密空间专项，失败时停止。Kubernetes 版本、多集群操作和 SSH 专项可按下表单独运行。单独复测桌面操作时，产品源码变动后应先重建 QA 程序。不要同时运行多个 QA 实例。
 
 | 命令 | 范围 |
 | --- | --- |
@@ -33,7 +33,17 @@ npm run test:all
 | `npm run test:ssh` | 复用 QA 构建，运行 UI26–UI29 和 WebView 错误检查。使用本机临时 SSH 服务和临时身份，独立于 `test:all` |
 | `npm run test:ssh -- --credentials` | 单独运行 UI29 及 WebView 错误检查，验证真实进程重启后的凭据复用和删除 |
 | `npm run test:agents` | 复用 QA 构建，单独运行 UI30。验证两个常驻 Agent、托盘、项目切换及跨进程授权 |
-| `npm run test:http` | UI31–UI33。两个独立回环 HTTP 服务、跨进程复用与轮换、同名头覆盖、跨源禁用、401 诊断、JWT 和 JSON 路径。结果写入 `qa-output/desktop-http.json` |
+| `npm run test:http` | UI36、UI31–UI33 和 UI16。三个独立回环 HTTP 服务覆盖临时请求和两个项目环境，验证导航、跨进程复用与轮换、同名头覆盖、跨源禁用、401 诊断、JWT 和 JSON 路径。结果写入 `qa-output/desktop-http.json` |
+| `npm run test:privacy` | UI34、UI35 与 UI16。使用独立 QA 标识和随机临时凭据，覆盖两次真实桌面启动，结果写入 `qa-output/desktop-privacy.json` |
+
+## 私密空间专项
+
+- `npx vitest run src/privacy` 验证项目范围、排序、编辑时保留字段、字节限制、错误文本、禁用复制和预览安全渲染。
+- `npm run test:rust -- privacy::` 验证 DPAPI 存储、数据库内容及事务回滚、项目删除、字面匹配与自动规则、选择补充、混合会话拒绝、限时失效、输出膨胀限制和剪贴板状态机。过期测试直接调整会话截止时间。
+- `npm run test:ui` 在 Edge 用模拟 IPC 检查 MCP 搜索匹配、运行日志的项目和环境范围、切换窗口可见性后保留预览。UI31 在真实桌面验证 HTTP 当前视图、JSON 路径筛选、无效路径禁用与请求次数不变。
+- UI34 新建四类凭据，检查修改多行密钥、编辑留空、地址保留、收藏、筛选、取消原生复制、跨环境和跨项目隔离。UI35 重启后检查工作区和元数据没有正文，验证同值复用、选区替换、紧凑布局、回复校验与取消、清空后无法再追加旧映射，最后删除本轮条目。
+- 桌面测试拦截普通预览复制，原生凭据及还原复制只点取消。失败报告只保留阶段和脚本位置。不要使用真实密码、密钥或内网地址运行测试。
+- 可单独运行 `cargo test --release --locked --manifest-path src-tauri/Cargo.toml privacy::clipboard::win32::tests::isolated_clipboard -- --ignored --exact --nocapture`。该项默认忽略。在子进程新建并验证非交互式窗口站及桌面后，检查实际 Unicode 内容、历史和云排除标志，分别等待 30 秒验证自动清除和新内容保留。无法新建独立窗口站时会在访问剪贴板前失败，禁止改用当前桌面运行。
 
 ## 隔离与报告
 
@@ -211,6 +221,9 @@ npm run test:versions
 | UI31 | 启动两个不同端口的本机 HTTP 服务，为 Local 与 Dev 分别存储随机凭据。保存相对路径、复制、筛选结果并触发 401 | 每个服务收到自己的 Header 和 Token，筛选不重发，失败展示业务错误和追踪 ID，保存后的配置不回显机密 |
 | UI32 | 重启应用，直接复用两套配置。覆盖同名头、关闭继承、跨端口发送，轮换后忘记 Token | 重启后可用，目标站点接收正确凭据。关闭继承或跨源时不带公共头和 Token，忘记令牌不会删除自定义头，其他环境不受影响 |
 | UI33 | 从命令面板进入 JWT，检查到期后清空，切到 JSON 路径提取，筛选 `$.items[*].id` | 原始令牌不写入工作区，结果命中两项，`9007199254740993` 原样保留 |
+| UI34 | 无项目时新建全局凭据，导入两个项目，创建账号、密钥及连接信息，编辑、收藏、取消复制并切换环境和项目 | 输入超限会完整保留并拒绝保存，编辑不回显已存值。全局凭据可用，其他项目或环境的凭据不可见 |
+| UI35 | 重启后用命令面板打开文本脱敏，检查重复替换、手动选区、预览复制、回复还原取消、清空及删除 | 预览不含临时凭据，补充选区保留原映射，清空后拒绝复用，紧凑窗口操作按钮可见，工作区无凭据内容 |
+| UI36 | 未添加项目时依次点 HTTP 调试和服务编排，检查其他项目页、命令面板、端口预填、临时请求、切页及首次导入 | 相对地址被拦截，预填后直接切页保留新地址、清除旧请求头。首次 GET 无认证和租户头。第二次手动带入随机令牌，回显默认隐藏，脱敏预览不出现令牌且不重发。临时输入不写入工作区，导入后仍在编排页 |
 
 编号用于稳定引用。UI21 最先执行，UI12–14 和 UI17–20 在首次关闭前执行，UI15 复用 UI11 的临时仓库，UI11 的耗时包含 UI15。UI16 最后执行。`scripts/development.mjs` 创建随机本机回环 HTTP 服务并在完成或失败后关闭。截图包括 `qa-output/ports-external-light.png`、`qa-output/ports-terminated.png`、`qa-output/ports-compact.png`、`qa-output/http.png`、`qa-output/service-plan.png` 和 `qa-output/git-diff.png`。
 

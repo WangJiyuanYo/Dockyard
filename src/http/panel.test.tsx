@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { newProject } from '../model'
 import HttpClient, { requestShortcut } from './index'
-import { draftsFor, forgetDraft, rememberDraft } from './drafts'
+import { clearDrafts, draftsFor, forgetDraft, rememberDraft } from './drafts'
 import { newRequest, type HttpResponse } from './model'
 import ResponsePanel, { responseView, selectFields } from './ResponsePanel'
 import { createJsonQuery } from '../toolbox/jsonPath'
@@ -20,6 +20,34 @@ const result: HttpResponse = {
 }
 
 describe('HTTP 面板', () => {
+  it('无项目时呈现可发送的临时请求，不显示模板和环境设置', () => {
+    const html = renderToStaticMarkup(<HttpClient />)
+    expect(html).toContain('HTTP 调试器')
+    expect(html).toContain('临时请求')
+    for (const name of ['method', 'url', 'query-name-0', 'send', 'response']) {
+      expect(html).toContain(`data-testid="http-${name}"`)
+    }
+    for (const name of ['saved', 'save', 'name', 'duplicate', 'delete', 'profile-toggle']) {
+      expect(html).not.toContain(`data-testid="http-${name}"`)
+    }
+    expect(html).not.toContain('Ctrl+S')
+    expect(invoke).not.toHaveBeenCalled()
+  })
+
+  it('临时模式只保留最近一份内存草稿，不带入项目', () => {
+    const temporary = newRequest('temporary', 'https://example.test/temporary')
+    rememberDraft('', newRequest('previous'))
+    rememberDraft('', temporary)
+    try {
+      expect(draftsFor('')).toEqual([temporary])
+      expect(renderToStaticMarkup(<HttpClient />)).toContain(temporary.url)
+      expect(renderToStaticMarkup(<HttpClient project={project} />)).not.toContain(temporary.url)
+      expect(draftsFor(project.id)).toHaveLength(0)
+    } finally {
+      clearDrafts('')
+    }
+  })
+
   it('仅预填本机 GET 或指定的命名模板，初始渲染不调用 Tauri', () => {
     const local = renderToStaticMarkup(<HttpClient project={project} initialUrl="http://127.0.0.1:8123/check" />)
     expect(local).toContain('value="http://127.0.0.1:8123/check"')
@@ -65,6 +93,7 @@ describe('HTTP 面板', () => {
     expect(markup).not.toContain('<img')
     const hidden = renderToStaticMarkup(<ResponsePanel result={{ ...unsafe, concealed: true }} busy={false} />)
     expect(hidden).toContain('http-reveal')
+    expect(hidden).toMatch(/aria-label="脱敏预览当前视图"[^>]*disabled/)
     expect(hidden).not.toContain('http-filter')
     expect(hidden).not.toContain('example.test')
   })

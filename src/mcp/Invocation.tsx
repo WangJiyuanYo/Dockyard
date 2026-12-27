@@ -8,6 +8,8 @@ import { kindLabels, targetId, type HistoryItem, type McpProps, type Target } fr
 import { fieldsOf, initialInput, requestFor, schemaFor, validate, type Item } from './schema'
 import { responseData, ResultTable } from './Structured'
 import { JsonTree } from '../JsonTree'
+import { MaskButton } from '../privacy/MaskButton'
+import { useDocumentVisible } from '../visibility'
 
 type Response = { ok: boolean; duration: number; value: unknown; time: number }
 
@@ -35,19 +37,20 @@ function Content({ value }: { value: unknown }) {
 const Output = memo(function Output({ response, active }: { response: Response; active: boolean }) {
   const [mode, setMode] = useState('预览')
   const [query, search] = useState('')
-  if (!active) return null
-  return <Result response={response} mode={mode} setMode={setMode} query={query} search={search} />
+  const visible = useDocumentVisible()
+  if (!active && visible) return null
+  return <Result response={response} active={active} mode={mode} setMode={setMode} query={query} search={search} />
 })
 
-function Result({ response, mode, setMode, query, search }: {
-  response: Response; mode: string; setMode: (mode: string) => void; query: string; search: (query: string) => void
+function Result({ response, active, mode, setMode, query, search }: {
+  response: Response; active: boolean; mode: string; setMode: (mode: string) => void; query: string; search: (query: string) => void
 }) {
-  const output = response.value
+  const output = active ? response.value : undefined
   const structuredMode = mode === '树形' || mode === '表格'
   const value = useMemo(() => structuredMode ? responseData(output) : output, [output, structuredMode])
   const blocks = isObject(output) ? output.content ?? output.contents ?? output.messages : null
   const preview = mode === '预览' && Array.isArray(blocks)
-  const needsText = !!query || !(preview || structuredMode)
+  const needsText = active && (!!query || !(preview || structuredMode))
   const text = useMemo(() => {
     if (!needsText) return ''
     if (mode === '纯文本' && Array.isArray(blocks)) {
@@ -57,32 +60,35 @@ function Result({ response, mode, setMode, query, search }: {
     return pretty(value)
   }, [needsText, mode, blocks, value])
   const matches: string[] = []
-  if (query) {
+  if (active && query) {
     const needle = query.toLowerCase()
     for (const line of text.split('\n')) {
       if (line.toLowerCase().includes(needle)) matches.push(line.slice(0, 2000))
       if (matches.length === 200) break
     }
   }
-  return <div className="mh-output stack" aria-live="polite">
+  const filtered = matches.join('\n')
+  return <div className="mh-output stack" aria-live="polite" hidden={!active}>
     <div className="row mh-wrap">
       <strong className={response.ok ? 'mh-good row' : 'mh-error row'}>{response.ok ? <CheckCircle2 /> : <XCircle />}{response.ok ? '执行成功' : '执行失败'}</strong>
       <span className="muted grow mono">{response.duration} ms</span>
       <div className="mh-segment">{['预览', '树形', '表格', '纯文本', '原始 JSON'].map(tab =>
         <button key={tab} aria-pressed={tab === mode} onClick={() => setMode(tab)}>{tab}</button>)}</div>
+      <MaskButton key={`${mode}:${query}`} title="脱敏预览当前结果" disabled={!!query && !filtered}
+        getText={() => query ? filtered : needsText ? text : pretty(value)} />
       <button title="复制当前内容" onClick={() => copy(needsText ? text : pretty(value))}><Copy /></button>
       <button title="导出完整结果" onClick={() => exportText(`mcp-${response.time}.json`, pretty(output)).catch(error => notify(describeError(error)))}><Download /></button>
     </div>
     <input type="search" placeholder="搜索响应内容，最多显示 200 行" value={query} onChange={event => search(event.target.value)} />
-    <div className="mh-result">
-      {query ? <pre>{matches.join('\n') || '没有匹配内容'}</pre> : mode === '树形' ? <JsonTree value={value} /> :
+    {active && <div className="mh-result">
+      {query ? <pre>{filtered || '没有匹配内容'}</pre> : mode === '树形' ? <JsonTree value={value} /> :
         mode === '表格' ? <ResultTable value={value} /> : preview ? <>
         {blocks.slice(0, 200).map((block, index) => <Content key={index} value={block} />)}
         {blocks.length > 200 && <small>仅预览前 200 个内容块，可导出完整结果</small>}
         {isObject(output) && output.structuredContent !== undefined && <><h4>结构化结果</h4><pre>{pretty(output.structuredContent)}</pre></>}
         {!blocks.length && !(isObject(output) && output.structuredContent) && <p className="muted">服务未返回内容</p>}
       </> : <pre>{text.length > 200000 ? `${text.slice(0, 200000)}…（预览已截断，可复制或导出全文）` : text}</pre>}
-    </div>
+    </div>}
   </div>
 }
 
