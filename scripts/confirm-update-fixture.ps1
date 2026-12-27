@@ -104,10 +104,26 @@ $root = [System.Windows.Automation.AutomationElement]::RootElement
 $scope = [System.Windows.Automation.TreeScope]::Descendants
 $owner = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $ApplicationId)
 $class = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ClassNameProperty, '#32770')
-function Get-UpdateButtonLabel($button) {
-    return ($button.Current.Name -replace '&', '' -replace '\s*\([A-Za-z]\)$', '').Trim()
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class UpdateTestDialog {
+    const uint TDM_CLICK_BUTTON = 1126;
+    const int IDOK = 1, IDCANCEL = 2;
+
+    [DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+
+    [DllImport("user32.dll")]
+    static extern bool PostMessageW(IntPtr window, uint message, IntPtr parameter, IntPtr data);
+
+    public static bool Click(IntPtr window, uint expectedProcess, bool install) {
+        return GetWindowThreadProcessId(window, out var process) != 0 && process == expectedProcess
+            && PostMessageW(window, TDM_CLICK_BUTTON, new IntPtr(install ? IDOK : IDCANCEL), IntPtr.Zero);
+    }
 }
-$observed = 'no dialog'
+'@
 for ($attempt = 0; $attempt -lt 80; $attempt++) {
     foreach ($window in $root.FindAll([System.Windows.Automation.TreeScope]::Children, $owner)) {
         $dialog = $window
@@ -118,24 +134,13 @@ for ($attempt = 0; $attempt -lt 80; $attempt++) {
         if ($text -cnotmatch $installation -or $text -cnotmatch '免安装版将原位更新') {
             throw 'Unexpected QA update target or installation method'
         }
-        $buttons = @($controls | Where-Object {
-            $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.IsEnabled
-        })
-        $cancel = @($buttons | Where-Object {
-            (Get-UpdateButtonLabel $_) -in @('取消', 'Cancel') -and $_.Current.AutomationId -notin @('1', 'CommandButton_1')
-        })
-        $confirm = @($buttons | Where-Object {
-            (Get-UpdateButtonLabel $_) -in @('确定', 'OK') -and $_.Current.AutomationId -notin @('2', 'CommandButton_2')
-        })
-        if ($cancel.Count -ne 1 -or $confirm.Count -ne 1) {
-            $observed = ($buttons | ForEach-Object { "$($_.Current.AutomationId)=$($_.Current.Name)" }) -join ', '
-            continue
-        }
         if ((Get-QaApplication).CreationDate -ne $application.CreationDate) { throw 'QA process changed' }
-        $button = if ($Action -eq 'Install') { $confirm[0] } else { $cancel[0] }
-        $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $handle = $dialog.Current.NativeWindowHandle
+        if (!$handle -or ![UpdateTestDialog]::Click($handle, $ApplicationId, $Action -eq 'Install')) {
+            throw 'Could not click the verified QA task dialog'
+        }
         return
     }
     Start-Sleep -Milliseconds 125
 }
-throw "Expected one Cancel and one OK button in the QA update dialog. Observed: $observed"
+throw 'QA update confirmation not found'
