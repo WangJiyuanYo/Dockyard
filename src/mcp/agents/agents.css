@@ -1,0 +1,111 @@
+.mh-agents {
+  --agent-gap: clamp(12px, 2cqi, 22px);
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: clamp(158px, 23%, 244px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.agents-sidebar {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 8px;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  overflow: auto;
+}
+.agents-sidebar > small, .agents-list > small { padding-inline: 8px; }
+.agents-list > small { display: block; }
+.agents-sidebar .agent-tray { margin-top: auto; flex-shrink: 0; }
+.agents-sidebar .row { gap: 4px; }
+.agents-sidebar .mh-option { gap: 8px; padding: 8px; }
+.agents-sidebar .mh-option + .mh-option { margin-top: 3px; }
+.agents-work {
+  min-width: 0;
+  overflow: auto;
+  padding: var(--agent-gap);
+  container: agent / inline-size;
+}
+.agents-work > [role=alert] { margin-bottom: 10px; }
+.agents-work [role=alert] { user-select: text; }
+.agents-work h3 { font-size: 13px; }
+.agents-work h3 small { font-weight: 400; }
+.agents-work h3 svg { color: var(--muted); }
+.agents-work :is(.agent-editor,.agent-details) {
+  max-width: 960px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--agent-gap);
+}
+.agent-editor label:has(input[type=checkbox]:enabled) { cursor: pointer; }
+.agent-editor .agent-fields { display: grid; grid-template-columns: minmax(0, 1fr) 112px; gap: 12px; }
+.agent-editor .agent-fields input { margin-top: 4px; }
+.agent-editor input[type=number] { font-family: var(--mono); }
+.agent-editor .agent-fields input[aria-invalid=true] { border-color: var(--danger); }
+.agent-editor .mh-search { margin-top: 8px; }
+.agent-projects {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(175px, 100%), 1fr));
+  margin-top: 6px;
+  gap: 2px 6px;
+  max-height: clamp(112px, 23vh, 280px);
+  overflow: auto;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.agent-projects label { padding: 6px; border-radius: 4px; }
+.agent-projects label:is(:hover,:focus-within) { background: var(--hover); }
+.agent-projects label:has(:checked) { color: var(--accent); background: var(--soft); }
+.agent-projects label:has(:disabled) { color: var(--muted); }
+.agent-projects label span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.agent-projects > small { padding: 6px; grid-column: 1 / -1; }
+.agent-submit { border-top: 1px solid var(--border); padding-top: 12px; }
+.agent-details > section { border-top: 1px solid var(--border); padding-top: var(--agent-gap); }
+.agent-details > section > small { display: block; margin-top: 2px; }
+.agent-details .agent-actions { gap: 4px; }
+.agent-actions :is(h2,h3) { min-width: 85px; }
+.agent-client > code { display: block; margin-bottom: 6px; }
+.agent-tags { gap: 5px; margin-top: 6px; max-height: 128px; overflow: auto; }
+.agent-tags > * { min-width: 0; max-width: 100%; }
+.agent-details ol { margin: 6px 0 0; padding: 0; font-size: 12px; }
+.agent-call {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 10px;
+  align-items: baseline;
+  padding: 6px 0;
+  font-variant-numeric: tabular-nums;
+}
+.agent-call + .agent-call { border-top: 1px solid var(--border); }
+.agent-call small { display: block; }
+.agent-call :is(time,span:last-child) { color: var(--muted); }
+@container hub (max-width: 530px) {
+  .mh-agents { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .agents-sidebar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 5px 8px;
+    align-items: center;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .agents-sidebar > small, .agents-list > small { display: none; }
+  .agents-list { display: flex; gap: 4px; overflow-x: auto; }
+  .agents-list .mh-option { width: 138px; padding: 4px 8px; }
+  .agents-list .mh-option + .mh-option { margin-top: 0; }
+}
+@container agent (max-width: 530px) {
+  .agents-work .agent-details { gap: 9px; }
+  .agent-details > section { padding-top: 9px; }
+  .agent-actions button { padding: 4px 7px; }
+  .agent-actions small { flex-basis: 100%; }
+}
+@container agent (max-width: 360px) {
+  .agent-actions :is(h2,h3) { flex-basis: 100%; }
+  .agent-call { grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 10px; }
+  .agent-call div { grid-area: 1 / 1 / 2 / -1; }
+}

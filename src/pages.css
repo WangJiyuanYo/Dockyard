@@ -1,0 +1,70 @@
+.dy-page { height:100%; overflow:auto; padding:26px clamp(20px,2.7vw,46px) 46px; container-type:inline-size }
+.dy-page>* { max-width:980px; margin-inline:auto }
+.dy-title { margin-bottom:22px; gap:16px }
+.dy-title p { margin-top:6px; color:var(--muted); font-size:12.5px }
+.dy-heading { gap:9px; margin-bottom:12px; min-height:28px }
+.dy-heading>svg { color:var(--muted) }
+.dy-heading>button { font-size:12px }
+.dy-heading h3 { font-size:14px }
+.dy-dashboard>.dy-title { margin-bottom:10px }
+.dy-path { max-width:100%; padding:1px 0; color:var(--muted); margin-top:4px; gap:8px }
+.dy-path svg { opacity:0 }
+.dy-path:hover svg { opacity:1 }
+.dy-meta { gap:6px }
+.dy-meta>span,.dy-branch { padding:2px 7px; background:var(--faint); color:var(--muted); font-size:11.5px; border-radius:4px; max-width:100%; overflow-wrap:anywhere }
+.dy-meta>.dy-branch,.dy-branch { color:var(--accent); background:var(--soft); max-width:50% }
+.dy-last { margin-top:18px; border-left:2px solid var(--accent); background:var(--panel); border-radius:0 6px 6px 0 }
+.dy-last>button { width:100%; font-size:12px; padding:10px 12px; gap:10px; color:var(--muted) }
+.dy-last strong { font-weight:500; color:var(--text) }
+.dy-dashboard>section { margin-top:22px }
+.dy-dashboard>section+section { border-top:1px solid var(--border); padding-top:18px }
+.dy-notes { border:1px solid var(--border); background:var(--panel); border-radius:8px; overflow:hidden }
+.dy-notes>label { display:grid; grid-template-columns:18px 52px minmax(0,1fr); align-items:start; padding:11px 14px; gap:7px; font-size:12px; line-height:24px; color:var(--muted) }
+.dy-notes>label:focus-within { background:var(--faint); color:var(--accent) }
+.dy-notes>label>svg { width:15px; height:15px; margin-top:4px }
+.dy-notes>label>input:not([type=checkbox]),.dy-notes>label>textarea { border:0; background:none; padding:0; font-size:13px; line-height:24px; color:var(--text); border-radius:0 }
+.dy-notes>label+label,.dy-notes>details { border-top:1px solid var(--border) }
+.dy-notes summary { color:var(--muted); font-size:12px; padding:8px 14px; user-select:none }
+.dy-notes summary:hover { color:var(--text) }
+.dy-tabs { gap:10px; border-bottom:1px solid var(--border); margin-top:-5px }
+.dy-tabs button { padding:6px 5px 9px; font-size:12px; color:var(--muted); border-radius:0 }
+.dy-tabs button.active { color:var(--text); border-bottom-color:var(--accent) }
+.dy-changes { max-height:200px; overflow:auto; padding:6px 0 }
+.dy-changes button,.dy-run { width:100%; justify-content:flex-start; gap:10px; padding:6px; font-size:12px }
+.dy-code { color:var(--warn); width:20px }
+.dy-changes .dy-hint { color:var(--muted); padding:10px 4px }
+.dy-changes .dy-hint svg { color:var(--accent) }
+.dy-warning { padding:9px 12px; font-size:12px; color:var(--warn); background:color-mix(in srgb,var(--warn) 8%,transparent); overflow-wrap:anywhere }
+.dy-entry { border-top:1px solid var(--border); padding:7px 0 }
+.dy-entry-body { background:var(--panel); padding:16px; margin:8px 0; border-radius:7px }
+.dy-preview { font:13px/1.7 Geist,'Microsoft YaHei UI',sans-serif; white-space:pre-wrap; overflow-wrap:anywhere; max-height:175px; overflow:auto; margin-top:3px }
+.dy-resource-group { border-top:1px solid var(--border); margin-top:14px; padding:14px 0 }
+.dy-resource-group .dy-heading { margin-bottom:4px }
+.dy-settings>section { border-top:1px solid var(--border); padding:17px 0 22px }
+.dy-settings .dy-heading { margin-bottom:1px }
+.dy-settings label { font-size:12.5px; color:var(--muted) }
+.dy-settings label input,.dy-settings label select,.dy-settings label textarea { color:var(--text) }
+.dy-settings label:not(.row)>:first-child { margin-top:6px; width:100% }
+.dy-settings label:not(.row)>input,.dy-settings label:not(.row)>select,.dy-settings label:not(.row)>textarea { display:block; width:100% }
+.dy-settings textarea,.dy-modal textarea { background:var(--faint) }
+.dy-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 16px }
+.dy-drop { align-items:center; padding:28px 12px; border:1px dashed color-mix(in srgb,var(--border) 45%,var(--muted)); border-radius:8px; background:var(--bg) }
+.dy-drop>svg { color:var(--accent) }
+.dy-drag { position:fixed; inset:10px; border-radius:10px; display:grid; place-content:center; font-size:16px; background:color-mix(in srgb,var(--bg) 95%,transparent); border:2px dashed var(--accent); z-index:150; pointer-events:none }
+.dy-welcome { display:grid; place-items:center; height:100%; overflow:auto; padding:32px }
+.dy-start { width:min(510px,100%); margin-bottom:5vh }
+.dy-blueprint { display:flex; align-items:center; width:144px; height:86px; margin:0 0 18px -15px; position:relative; color:var(--accent); padding-left:16px; background:radial-gradient(circle,color-mix(in srgb,var(--accent) 25%,transparent) 1px,transparent 1.2px) 0 0 / 12px 12px; mask-image:linear-gradient(to right,black 50%,transparent) }
+.dy-blueprint svg:first-child { transform:rotate(-6deg); fill:var(--soft) }
+.dy-blueprint svg:last-child { position:absolute; left:53px; top:45px; background:var(--accent); border-radius:50%; padding:2px; color:var(--on-accent) }
+.dy-start>p { color:var(--muted); margin:10px 0 23px; line-height:1.85 }
+.dy-start>.muted { font-size:12px }
+.dy-start-tools { border-top:1px solid var(--border); margin-top:38px; padding-top:16px }
+.dy-start-tools .dy-heading h3 { font-size:12px; font-weight:500; color:var(--muted) }
+.dy-start-tools button { gap:8px; padding:7px 10px; margin-right:8px; background:var(--panel); font-size:12px }
+.dy-start-tools button svg:first-child { color:var(--accent) }
+.dy-start-tools button svg:last-child { color:var(--muted) }
+@container (max-width:530px) {
+  .dy-work kbd { display:none }
+  .dy-notes>label { grid-template-columns:16px 42px minmax(0,1fr); padding:10px }
+  .dy-last small { display:none }
+}

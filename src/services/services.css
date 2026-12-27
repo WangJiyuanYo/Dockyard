@@ -1,0 +1,29 @@
+.sv-layout { display:grid; grid-template-columns:minmax(148px,24%) minmax(0,1fr); border-block:1px solid var(--border); min-height:265px }
+.sv-layout nav { border-right:1px solid var(--border); padding:15px 12px 15px 0; gap:5px }
+.sv-layout nav button { justify-content:start; gap:8px; padding:8px }
+.sv-plan { padding:18px 0 16px 22px; min-width:0 }
+.sv-index { color:var(--muted); display:inline-block; font-size:12px; font-weight:500 }
+.sv-step { display:grid; grid-template-columns:28px minmax(0,1fr); padding:16px 0; border-top:1px solid var(--border); margin-top:14px }
+.sv-step+.sv-step { margin-top:0 }
+.sv-step .stack,.sv-edit-step.stack { gap:7px }
+.sv-line { color:var(--muted); white-space:pre-wrap; overflow-wrap:anywhere; max-height:110px; overflow:auto }
+.sv-step .row.muted,.sv-log,.sv-note,.sv-edit label { font-size:12px }
+.sv-note { margin-top:12px; overflow-wrap:anywhere }
+.sv-log { padding:2px 5px; margin-left:auto }
+.sv-port { padding:2px 4px; margin-left:-5px; color:var(--accent); gap:4px }
+.sv-step input { width:130px; font-family:var(--mono) }
+.sv-edit-steps { min-height:88px; border-block:1px solid var(--border); flex:1 1 auto }
+.sv-edit-step { padding:14px 5px 14px 0 }
+.sv-edit-step+.sv-edit-step { border-top:1px solid var(--border) }
+.sv-edit-step .sv-line { padding-left:25px }
+.sv-edit label { color:var(--muted); display:flex; align-items:center; gap:7px }
+.sv-edit-step label input[type=number] { width:80px; margin-top:0 }
+.sv-edit-step label input,.sv-edit-step label select { color:var(--text) }
+.sv-edit-step select { text-overflow:ellipsis }
+@container (max-width:620px) {
+  .sv-layout { grid-template-columns:minmax(0,1fr) }
+  .sv-layout nav { max-height:118px; overflow:auto; border:0; border-bottom:1px solid var(--border); padding:8px 0 }
+  .sv-layout nav button { flex-shrink:0 }
+  .sv-plan { padding-inline:0 }
+  .sv-page .dy-title { gap:6px; flex-wrap:wrap }
+}

@@ -1,0 +1,137 @@
+import { invoke } from '@tauri-apps/api/core'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useKubeSession } from '../kube/session'
+import { useSshTarget } from '../ssh/target'
+import { notify } from '../bridge'
+import { set } from '../store'
+import { describeError } from './config'
+import type { McpContext, Server } from './model'
+import type { useConnections } from './connections'
+import { coversKube, workspaceSummary, type Options, type Published, type ShareProps } from './share/model'
+
+type Connections = ReturnType<typeof useConnections>['connections']
+type Grant = { scope: string; options: Options; name: string }
+const revoke = (scope: string) => invoke<void>('share_stop', { scope })
+
+export function useSharing(context: McpContext, servers: Server[], connections: Connections, visible: boolean): ShareProps {
+  const kube = useKubeSession(state => state.targets)
+  const ssh = useSshTarget(state => state.target)
+  const [published, publish] = useState<ShareProps['published']>(null)
+  const [busy, pending] = useState(false)
+  const [error, failure] = useState('')
+  const grant = useRef<Grant | null>(null)
+  const choices = useMemo(() => servers.flatMap(server => {
+    const live = connections[server.id]
+    return server.enabled && live?.status === 'ready' ? live.catalog.tool.map(tool => ({
+      server: server.name, session: live.id, name: tool.name, description: tool.description,
+    })) : []
+  }), [servers, connections])
+  const summary = useMemo(() => workspaceSummary(context), [context.name, context.env, context.stack, context.branch, context.commit, context.changes])
+  const clear = useCallback(() => {
+    grant.current = null
+    set({ sharing: false })
+    publish(null)
+    pending(false)
+  }, [])
+  const stop = useCallback(async (message = '') => {
+    const current = grant.current
+    if (!current) return
+    pending(true)
+    try {
+      await revoke(current.scope)
+      if (grant.current !== current) return
+      clear()
+      failure('')
+      if (message) notify(message)
+    } catch (error) {
+      if (grant.current === current) {
+        failure(`未能确认共享已停止，请重试或退出工作台。${describeError(error)}`)
+        pending(false)
+      }
+    }
+  }, [clear])
+  const start = async (options: Options) => {
+    if (grant.current) return
+    const current = { scope: crypto.randomUUID(), options, name: context.name }
+    grant.current = current
+    pending(true)
+    failure('')
+    try {
+      const result = await invoke<Published>('share_start', {
+        scope: current.scope, options: {
+          ...options, workspace: options.workspace ? summary : null,
+          tools: options.tools.map(({ session, name }) => ({ session, name })),
+        },
+      })
+      if (grant.current !== current) {
+        await revoke(current.scope)
+        return
+      }
+      publish({ ...result, kube: current.options.kube, ssh: current.options.ssh })
+      set({ sharing: true })
+      pending(false)
+    } catch (error) {
+      if (grant.current === current) {
+        clear()
+        failure(describeError(error))
+      }
+    }
+  }
+
+  useLayoutEffect(() => {
+    const close = () => {
+      const current = grant.current
+      if (!current) return
+      grant.current = null
+      set({ sharing: false })
+      void revoke(current.scope).catch(() => notify('无法确认共享已停止，请退出工作台'))
+    }
+    window.addEventListener('pagehide', close)
+    return () => {
+      window.removeEventListener('pagehide', close)
+      close()
+    }
+  }, [])
+  useLayoutEffect(() => {
+    const current = grant.current
+    if (!current) return
+    const { options } = current
+    const changed = !coversKube(kube, options.kube) || (options.ssh && options.ssh.session !== ssh?.session)
+    const missing = options.tools.some(tool => !choices.some(item => item.session === tool.session && item.name === tool.name))
+    if (changed || missing || (options.workspace && current.name !== context.name)) {
+      void stop('共享范围已变化，已停止 MCP 共享')
+    }
+  }, [kube, ssh, choices, context.name, stop])
+  const url = published?.url
+  useEffect(() => {
+    const current = grant.current
+    if (!url || !current?.options.workspace) return
+    void invoke('share_summary', { scope: current.scope, summary }).catch(() => {
+      if (grant.current === current) void stop('摘要更新失败，已停止 MCP 共享')
+    })
+  }, [url, summary, stop])
+  useEffect(() => {
+    const current = grant.current
+    if (!url || !current || !visible) return
+    let disposed = false
+    let timer: number
+    const tick = async () => {
+      try {
+        const latest = await invoke<Published | null>('share_status', { scope: current.scope })
+        if (disposed || current !== grant.current) return
+        if (!latest) {
+          clear()
+          failure('共享已停止，请重新开启')
+          return
+        }
+        publish({ ...latest, kube: current.options.kube, ssh: current.options.ssh })
+      } catch (error) {
+        if (!disposed && current === grant.current) failure(describeError(error))
+      }
+      if (!disposed && current === grant.current) timer = window.setTimeout(tick, 2000)
+    }
+    void tick()
+    return () => { disposed = true; window.clearTimeout(timer) }
+  }, [url, visible, clear])
+  return { project: context.name, env: context.env, kube, ssh, choices, published, busy, error, start, stop: () => void stop() }
+}

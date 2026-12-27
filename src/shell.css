@@ -1,0 +1,75 @@
+.dy-shell { display:grid; height:100dvh; grid-template-rows:46px minmax(0,1fr) 28px; background:var(--bg); overflow:hidden }
+.dy-titlebar,.dy-status { background:var(--rail); border-color:var(--border); user-select:none }
+.dy-titlebar { border-bottom:1px solid var(--border); gap:7px; padding-left:14px }
+.dy-brand { font-size:15px; font-weight:650; letter-spacing:-.45px; margin-right:14px }
+.dy-brand img { width:25px; height:25px; pointer-events:none }
+.dy-titlebar .icon[aria-pressed=true] { color:var(--text) }
+.dy-titlebar .dy-switch { max-width:170px; font-size:12px }
+.dy-titlebar .dy-search { width:clamp(210px,31vw,440px); background:var(--faint); border-color:var(--border); color:var(--muted); font-size:12px; height:30px; gap:9px }
+.dy-env { position:relative; gap:0; border-radius:5px }
+.dy-env i { width:6px; height:6px; background:var(--accent); border-radius:50%; position:absolute; left:9px; pointer-events:none }
+.dy-env select { appearance:none; background:transparent; border:0; padding:5px 22px; font-size:12px; field-sizing:content }
+.dy-env option { background:var(--raised); color:var(--text) }
+.dy-env svg { position:absolute; right:6px; pointer-events:none }
+.dy-env:hover { background:var(--hover) }
+.dy-env.production { background:color-mix(in srgb,var(--danger) 13%,transparent); color:var(--danger); font-weight:650 }
+.production i { background:var(--danger) }
+.dy-window { height:100%; display:flex; margin-left:3px }
+.dy-window button { width:43px; border-radius:0; color:var(--muted) }
+.dy-window button:last-child:hover { background:#c42b36; color:white }
+.dy-window svg { width:14px; height:14px }
+.dy-body,.dy-center,.dy-content { display:grid; min-width:0; min-height:0; grid-template-rows:minmax(0,1fr) }
+.dy-center,.dy-content { grid-template-columns:minmax(0,1fr) }
+.dy-rail { display:flex; flex-direction:column; align-items:center; padding:12px 0; gap:8px; background:var(--rail); border-right:1px solid var(--border) }
+.dy-rail button { height:36px; width:36px; color:var(--muted); position:relative }
+.dy-rail button.selected { color:var(--accent) }
+.dy-rail .dy-connected { position:absolute; right:5px; bottom:6px; width:6px; height:6px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 2px var(--rail) }
+.dy-rail .selected:before { position:absolute; content:''; width:2px; height:19px; background:var(--accent); left:-8px; border-radius:2px }
+.dy-rail svg { width:19px; height:19px }
+@media(max-height:690px) {
+  .dy-rail { gap:3px; padding-block:8px; overflow-y:auto }
+  .dy-rail button { flex:none }
+}
+@media(max-height:610px) {
+  .dy-rail { gap:2px; padding-block:6px }
+  .dy-rail button { height:33px }
+}
+.dy-projects,.dy-actions { background:var(--panel); padding:14px 12px; height:100%; border-right:1px solid var(--border) }
+.dy-projects>.row:first-child { padding-left:6px; gap:2px }
+.dy-projects .dy-scroll { margin-inline:-3px }
+.dy-projects .dy-group { font-size:11.5px; margin:9px 0 3px; padding-inline:6px; color:var(--muted) }
+.dy-project { width:100%; padding:7px 9px; gap:9px; margin-bottom:2px }
+.dy-project:not(.selected) svg:not(.star) { color:var(--muted) }
+.dy-project.selected svg:first-child { fill:color-mix(in srgb,var(--accent) 14%,transparent) }
+.dy-aside-empty { padding:15px 8px; font-size:12px; line-height:1.8; color:var(--muted) }
+.dy-projects>.outline { color:var(--muted); font-size:12px; padding:7px }
+.dy-actions { border-left:1px solid var(--border); border-right:0; padding:4px 15px 20px }
+.dy-actions section { border-bottom:1px solid var(--border); padding:14px 0 }
+.dy-actions section:last-child { border:none }
+.dy-actions section>button { width:100%; justify-content:flex-start; gap:10px; font-size:12.5px; padding:7px 8px }
+.dy-actions section>button svg { width:15px; height:15px; color:var(--muted) }
+.dy-actions .dy-heading { margin-bottom:6px; padding:0 4px; min-height:27px }
+.dy-actions .dy-heading>svg { display:none }
+.dy-actions .dy-heading h3 { font-size:12px; color:var(--muted); font-weight:500 }
+.dy-resize { position:absolute; z-index:12; transition:background 160ms; touch-action:none }
+.dy-resize.left,.dy-resize.right { top:0; bottom:0; width:5px; cursor:col-resize }
+.dy-resize.left { right:-2px }
+.dy-resize.right { left:-2px }
+.dy-resize.bottom { top:-3px; height:6px; cursor:row-resize; left:0; right:0 }
+.dy-resize:hover,.dy-resize:active { background:color-mix(in srgb,var(--accent) 60%,transparent) }
+.dy-status { border-top:1px solid var(--border); color:var(--muted); font-size:11.5px; padding:0 9px; gap:6px }
+.dy-status svg,.dy-panel-head svg { width:14px; height:14px }
+.dy-status button { height:26px; border-radius:3px; padding:0 8px }
+.dy-status kbd { padding:0; border:0; font-size:10px }
+.dy-status .mono { max-width:30% }
+.dy-panel { display:grid; grid-template-rows:35px minmax(0,1fr); grid-template-columns:minmax(0,1fr); position:relative; min-height:0; background:var(--panel); border-top:1px solid var(--border) }
+.dy-panel-head { padding:0 9px; border-bottom:1px solid var(--border); font-size:12px; color:var(--muted) }
+.dy-panel-head .active { color:var(--accent) }
+.dy-module,.dy-content main { min-width:0; min-height:0; height:100%; overflow:hidden }
+@media(max-width:1010px) {
+  .dy-actions-toggle { display:none }
+  .dy-brand { margin-right:2px }
+  .dy-titlebar { gap:3px }
+  .dy-titlebar .dy-switch { max-width:100px }
+  .dy-window button { width:36px }
+}

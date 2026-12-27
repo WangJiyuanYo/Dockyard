@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "本地示例 · stdio": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["{{project.path}}/examples/mcp/server.mjs"],
+      "cwd": "{{project.path}}",
+      "env": {},
+      "timeout": 15,
+      "tags": ["本地示例"]
+    },
+    "回环示例 · HTTP": {
+      "type": "http",
+      "url": "http://127.0.0.1:8787/mcp",
+      "headers": {},
+      "timeout": 15,
+      "tags": ["本地示例"]
+    }
+  }
+}

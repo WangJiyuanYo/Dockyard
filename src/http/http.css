@@ -1,0 +1,63 @@
+.http-client { height:100%; overflow:auto; container-type:inline-size }
+.http-layout { display:flex; flex-direction:column; gap:12px; height:100%; min-height:504px; max-width:1560px; margin:auto; padding:24px clamp(16px,2.6vw,40px) }
+.http-title { gap:12px; margin-bottom:6px }
+.http-project { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border-left:1px solid var(--border); padding-left:12px }
+.http-env { font:12px var(--mono); padding:4px 8px; background:var(--faint); border-radius:4px }
+.http-env.danger { background:color-mix(in srgb,var(--danger) 10%,transparent) }
+.http-library { display:grid; grid-template-columns:minmax(126px,28%) minmax(0,1fr) auto auto; align-items:center; gap:8px }
+.http-library select { text-overflow:ellipsis }
+.http-library button.outline { height:34px }
+.http-library button.icon:not(:disabled):hover { color:var(--danger) }
+.http-dirty { width:6px; height:6px; background:var(--warn); border-radius:50% }
+.http-address { margin-bottom:4px }
+.http-address select { width:102px; color:var(--accent); font-weight:600 }
+.http-address select,.http-address input,.http-address button { height:39px }
+.http-address button { min-width:84px }
+.http-error { overflow-wrap:anywhere; font-size:12px }
+.http-workspace { flex:1; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); min-height:290px; grid-template-rows:minmax(0,1fr); border:1px solid var(--border); border-radius:7px; overflow:hidden }
+.http-editor { min-inline-size:0; min-height:0; border-right:1px solid var(--border) }
+.http-pane { min-width:0; height:100%; display:flex; flex-direction:column }
+.http-tabs { flex:none; padding:0 12px; height:43px; gap:4px; background:var(--panel); border-bottom:1px solid var(--border) }
+.http-tabs>h3 { padding:0 8px }
+.http-tabs>button[aria-pressed] { height:100%; border-radius:0; color:var(--muted); font-size:12.5px }
+.http-tabs>button[aria-pressed=true] { box-shadow:inset 0 -2px var(--accent); color:var(--accent); font-weight:600 }
+.http-tabs button small { color:inherit; font:11px var(--mono) }
+.http-fields { flex:1; padding:16px }
+.http-pair { display:grid; align-items:center; grid-template-columns:14px minmax(0,2fr) minmax(0,3fr) 27px; gap:8px; margin-bottom:8px }
+.http-pair[data-enabled=false] input.mono { opacity:.55 }
+.http-pair .http-secret:not(:focus) { -webkit-text-security:disc }
+.http-add { font-size:12px; margin-left:14px }
+.http-body { height:100%; min-height:138px; gap:8px }
+.http-body textarea { width:100%; resize:none; tab-size:2; padding:12px }
+.http-settings { border-top:1px solid var(--border); gap:10px; padding:12px 16px; color:var(--muted); font-size:12px }
+.http-settings label { flex-wrap:wrap; gap:6px }
+.http-settings input[type=number] { width:90px; padding:4px 8px; color:var(--text); font:12px var(--mono) }
+.http-settings code { color:var(--text); font-size:11.5px }
+.http-empty { flex:1; justify-content:center; align-items:center; text-align:center; gap:6px; padding:18px; color:var(--muted) }
+.http-empty svg { margin-bottom:4px }
+.http-empty button svg { margin:0 }
+.http-metrics { flex-wrap:wrap; gap:6px 18px; padding:12px 18px; color:var(--muted); border-bottom:1px solid var(--border) }
+.http-warning { color:var(--warn) }
+.http-hint { padding:10px 18px 0 }
+.http-output { flex:1; white-space:pre-wrap; overflow-wrap:anywhere; tab-size:2; padding:14px 18px; line-height:1.7 }
+.http-output:focus-visible { outline:1px solid var(--accent); outline-offset:-1px }
+@container (max-width:870px) {
+  .http-layout { height:auto; min-height:100%; padding-block:18px }
+  .http-workspace { grid-template-columns:minmax(0,1fr); grid-template-rows:clamp(290px,34vh,420px) minmax(320px,1fr); min-height:70vh }
+  .http-editor { border-right:0; border-bottom:1px solid var(--border) }
+  .http-response { max-height:65vh; min-height:320px }
+}
+@container (max-width:620px) {
+  .http-layout { padding:12px; gap:8px }
+  .http-title { gap:8px }
+  .http-title h1 { font-size:18px }
+  .http-project { visibility:hidden; padding:0 }
+  .http-library { grid-template-columns:minmax(0,1fr) auto auto }
+  .http-library select { grid-column:1 / -1 }
+  .http-address { gap:5px }
+  .http-address select { width:88px }
+  .http-address button { min-width:66px; padding-inline:9px }
+  .http-tabs { padding-inline:6px; gap:0 }
+  .http-tabs button[aria-pressed] { padding-inline:6px }
+  .http-fields,.http-settings { padding:10px }
+}

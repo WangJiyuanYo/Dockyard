@@ -1,0 +1,157 @@
+.dy-kube { height:100%; overflow:auto; container-type:inline-size }
+.kube-wrap { width:min(100%,1280px); height:100%; padding:24px clamp(16px,3cqi,36px) 18px; margin:auto }
+.kube-wrap>:not(.kube-panel),.kube-panel>:not(.kube-workspace) { flex:none }
+.kube-panel.stack { gap:inherit }
+.kube-title { gap:12px; flex-wrap:wrap; margin-bottom:6px }
+.kube-project,.kube-cluster bdi,.kube-ran,.kube-versions bdi,.kube-summary code { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.kube-project { border-left:1px solid var(--border); padding-left:12px }
+.kube-env { font:12px var(--mono); gap:5px; padding:4px 8px; background:var(--faint); border-radius:4px }
+.kube-env.danger { background:color-mix(in srgb,var(--danger) 10%,transparent) }
+.kube-state { font-size:12px; gap:6px }
+.kube-state::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; flex:none }
+.kube-connections { font-size:12px; flex-wrap:wrap; gap:6px 10px }
+.kube-tabs { gap:3px; overflow-x:auto; min-width:min(140px,100%) }
+.kube-tabs button { flex:0 1 auto; min-width:min(115px,100%); max-width:min(220px,100%); height:30px; color:var(--muted); padding:4px 8px }
+.kube-tabs button[aria-selected=true] { background:var(--soft); color:var(--accent) }
+.kube-tabs button:only-child { color:var(--text); background:none; padding-left:0 }
+.kube-tabs button:only-child .kube-dot { display:none }
+.kube-tabs button>span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.kube-tabs bdi { font:11px var(--mono) }
+.kube-dot { flex:none; width:6px; height:6px; border-radius:50%; background:currentColor }
+.kube-dot.muted { opacity:.5 }
+.kube-tab-actions { gap:3px; flex-wrap:wrap }
+.kube-tab-actions select { width:134px; text-overflow:ellipsis; height:30px; padding:4px 6px; margin-inline:4px }
+.kube-tab-actions .outline { height:30px; padding-inline:8px }
+.kube-tab-actions button.kube-remove:hover { color:var(--danger) }
+.kube-wrap:has(.kube-setup) { max-width:880px }
+.kube-setup { gap:14px; padding-top:16px; border-top:1px solid var(--border) }
+.kube-intro { flex-wrap:wrap; gap:4px 12px }
+.kube-intro p { font-size:12px }
+.kube-path { display:grid; grid-template-columns:124px minmax(0,1fr); gap:8px; align-items:center }
+.kube-path select { width:100%; height:33px; text-overflow:ellipsis }
+.kube-setup input:not([type=checkbox]),.kube-setup button:not(.icon) { height:33px }
+.kube-mode,.kube-summary { flex-wrap:wrap; gap:6px 14px }
+.kube-mode small { min-width:150px }
+.kube-mode button[aria-expanded=true] svg { transform:rotate(180deg) }
+.kube-auto { font-size:12.5px; gap:6px; white-space:nowrap }
+.kube-auto:has(:enabled) { cursor:pointer }
+.kube-manager,.kube-match-error { gap:7px; background:var(--panel); border:1px solid var(--border); border-radius:7px; padding:10px 12px; font-size:12px }
+.kube-manager input[aria-invalid=true]:not([type=checkbox]) { border-color:var(--danger) }
+.kube-list-title { padding-top:4px; border-top:1px solid var(--border) }
+.kube-versions { max-height:126px; overflow:auto }
+.kube-versions:empty { display:none }
+.kube-versions li { padding-block:3px; gap:12px }
+.kube-versions li+li { border-top:1px solid var(--border) }
+.kube-versions li button.outline { height:27px; padding:3px 10px }
+.kube-versions bdi { font-size:11px; direction:rtl; text-align:left }
+.kube-progress { font-size:12px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+.kube-progress progress { display:block; width:100%; height:6px; margin-top:4px; accent-color:var(--accent) }
+.kube-version-status { gap:6px; font-size:12px; overflow-wrap:anywhere }
+.kube-summary { color:var(--muted) }
+.kube-summary span { display:flex; align-items:center; gap:6px; min-width:0 }
+.kube-summary code { color:var(--text) }
+.kube-summary span:last-child { background:var(--faint); padding:2px 7px; border-radius:4px }
+.kube-version-status .kube-warn { font-size:11.5px; gap:6px; max-height:70px; overflow:auto; align-items:flex-start }
+.kube-version-status .kube-warn svg { margin-top:2px }
+.kube-trust,.kube-destination,.kube-preview { padding:12px 14px; background:var(--panel); border-radius:6px; font-size:12px; overflow-wrap:anywhere }
+.kube-trust { gap:9px; align-items:flex-start; color:var(--muted) }
+.kube-trust svg { color:var(--warn); margin-top:1px }
+.kube-submit { flex-wrap:wrap }
+.kube-submit small { min-width:min(210px,100%) }
+.kube-error { font-size:12px; overflow-wrap:anywhere; white-space:pre-wrap; overflow:auto; max-height:92px }
+.kube-warn { color:var(--warn) }
+.kube-scope { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(232px,1fr) minmax(0,.8fr); gap:14px; margin-bottom:4px }
+.kube-scope label,.kube-cluster { color:var(--muted); font-size:12px; min-width:0; overflow-wrap:anywhere }
+.kube-scope label { display:block }
+.kube-scope select,.kube-scope form>.row,.kube-cluster>.row { width:100%; margin-top:5px; color:var(--text); height:35px }
+.kube-scope select { font:12px var(--mono); text-overflow:ellipsis }
+.kube-scope form>.row { gap:5px }
+.kube-scope input { height:35px }
+.kube-scope input[aria-invalid=true]:not([type=checkbox]) { border-color:var(--danger) }
+.kube-cluster svg { color:var(--muted) }
+.kube-workspace { display:grid; grid-template-columns:148px minmax(0,1fr); grid-template-rows:minmax(0,1fr); min-height:338px; border:1px solid var(--border); border-radius:7px; overflow:hidden }
+.kube-resources { background:var(--panel); border-right:1px solid var(--border); padding:10px 8px; overflow:auto }
+.kube-resources h3 { padding:2px 10px 9px; font-size:12px; color:var(--muted); font-weight:500 }
+.kube-resources button { display:flex; width:100%; justify-content:flex-start; gap:10px; font-size:12.5px; margin-bottom:3px; min-height:31px }
+.kube-resources button:not(.selected) svg { color:var(--muted) }
+.kube-console { gap:8px; overflow:auto }
+.kube-actions { flex-wrap:wrap; gap:2px; padding:10px 10px 0 }
+.kube-actions button { font-size:12px; padding-inline:7px }
+.kube-actions svg { color:var(--muted) }
+.kube-command { padding:0 16px }
+.kube-command>div { border:1px solid var(--border); border-radius:6px; background:var(--faint); padding:0 10px }
+.kube-command>div:focus-within { border-color:var(--accent) }
+.kube-command>div svg { color:var(--accent) }
+.kube-command input.mono:not([type=checkbox]) { height:36px; border:0; padding:0; background:none }
+.kube-command button { min-width:78px; height:38px }
+.kube-help { padding:0 16px 5px }
+.kube-help code { font-size:11.5px }
+.kube-output { gap:0; border-top:1px solid var(--border) }
+.kube-output>:not(pre) { flex:none }
+.kube-tools { flex-wrap:wrap; padding:7px 12px 7px 16px; border-bottom:1px solid var(--border); gap:5px; background:var(--panel); font-size:12px }
+.kube-tools>.grow { flex-wrap:wrap; gap:4px 12px; font-variant-numeric:tabular-nums }
+.kube-tools .dy-find { width:clamp(130px,20cqi,240px) }
+.kube-tools .dy-find input[type=search]:not([type=radio]) { padding:4px 0 }
+.kube-ran,.kube-output .kube-error { padding:10px 16px 0 }
+.kube-output pre { padding:10px 16px 16px; line-height:1.7; tab-size:4; white-space:pre; scrollbar-gutter:stable }
+.kube-output pre[data-wrap=true] { white-space:pre-wrap; overflow-wrap:anywhere }
+.kube-output pre:focus-visible { outline:1px solid var(--accent); outline-offset:-1px }
+.kube-dialog select { display:block; width:100%; margin-top:5px }
+.dy-modal .kube-dialog label>input[type=checkbox] { width:14px; margin:0 }
+.kube-dialog>.row { flex-wrap:wrap }
+.kube-dialog .row label { font-size:12px; gap:5px }
+.kube-dialog bdi { font:12px var(--mono) }
+.kube-dialog p { font-size:12px }
+@container (max-width:800px) {
+  .kube-wrap { padding-block:12px; gap:9px }
+  .kube-title,.kube-scope { margin-bottom:0 }
+  .kube-setup { gap:9px; padding-top:10px }
+  .kube-trust { padding:8px 10px }
+  .kube-manager { padding:7px 10px; gap:5px }
+  .kube-versions { max-height:98px }
+  .kube-workspace { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); min-height:318px }
+  .kube-resources { display:flex; flex-wrap:wrap; gap:1px; padding:7px; border-right:0; border-bottom:1px solid var(--border) }
+  .kube-resources h3,.kube-resources svg { display:none }
+  .kube-resources button { width:auto; margin:0; padding:4px clamp(4px,calc(4cqi - 18px),8px); font-size:12px; min-height:28px }
+}
+@container (max-width:640px) {
+  .kube-wrap { padding-inline:12px }
+  .kube-title { gap:7px }
+  .kube-title h1 { font-size:18px }
+  .kube-scope { grid-template-columns:minmax(0,1.1fr) minmax(204px,1.3fr) minmax(0,.85fr); gap:8px }
+  .kube-path { grid-template-columns:114px minmax(0,1fr); font-size:12px }
+  .kube-mode,.kube-summary { column-gap:10px }
+  .kube-console { gap:6px }
+  .kube-actions { padding:6px 4px 0 }
+  .kube-actions button { gap:4px; padding:4px }
+  .kube-help,.kube-command,.kube-tools,.kube-ran,.kube-output .kube-error,.kube-output pre { padding-inline:10px }
+}
+@container (max-width:550px) {
+  .kube-tabs { flex-basis:100% }
+  .kube-tab-actions { width:100% }
+  .kube-tab-actions select { flex:1; min-width:98px }
+  .kube-tab-actions .outline { margin-left:auto }
+  .kube-scope { grid-template-columns:minmax(0,1fr) minmax(204px,1fr) }
+  .kube-cluster { display:flex; align-items:center; gap:10px; grid-column:1/-1 }
+  .kube-cluster>.row { width:auto; height:auto; margin-top:0 }
+  .kube-workspace { min-height:368px }
+}
+@container (max-width:480px) {
+  .kube-scope { grid-template-columns:minmax(0,1fr) }
+  .kube-project { visibility:hidden; padding:0 }
+  .kube-title .kube-env { margin-left:auto }
+  .kube-path { grid-template-columns:minmax(0,1fr); gap:4px }
+  .kube-mode small { order:3; flex-basis:100% }
+  .kube-mode button { margin-left:auto }
+  .kube-versions li { gap:5px }
+  .kube-submit button { width:100% }
+  .kube-actions svg { display:none }
+  .kube-resources button { padding-inline:6px }
+  .kube-command button { min-width:62px; padding-inline:7px }
+  .kube-tools>.grow { flex-basis:100% }
+  .kube-tools .dy-find { flex:1 }
+  .kube-workspace { min-height:460px }
+}
+@container (max-width:360px) {
+  .kube-workspace { min-height:524px }
+}

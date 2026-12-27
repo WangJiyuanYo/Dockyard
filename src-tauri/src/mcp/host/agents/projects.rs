@@ -1,0 +1,233 @@
+use super::super::{
+    catalog::{Entry, Source, Summary},
+    Outcome,
+};
+use crate::mcp::printable;
+use rmcp::model::CallToolResult;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, RwLock, Weak},
+};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+const DENIED: &str = "项目未授权或已移除，请通过 dockyard_projects 查询可用项目";
+
+#[derive(Clone, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Project {
+    id: Uuid,
+    name: String,
+    path: String,
+    env: String,
+    stack: Vec<String>,
+}
+
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
+pub(super) struct Grant {
+    pub id: Uuid,
+    pub path: String,
+}
+
+#[derive(Default)]
+struct Index {
+    current: Option<Uuid>,
+    items: HashMap<Uuid, Project>,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Directory(Arc<RwLock<Index>>);
+
+impl Directory {
+    pub(super) fn replace(&self, current: Option<Uuid>, projects: Vec<Project>) -> Outcome<bool> {
+        let mut index = self.0.write().map_err(|_| DENIED)?;
+        let mut items = HashMap::new();
+        for project in projects {
+            if items.insert(project.id, project).is_some() {
+                *index = Index::default();
+                return Err("项目 ID 重复，已暂停项目访问".into());
+            }
+        }
+        let active = |entry: &Project| (entry.id, entry.path.clone(), entry.env.clone());
+        let changed = index
+            .current
+            .and_then(|id| index.items.get(&id))
+            .map(active)
+            != current.and_then(|id| items.get(&id)).map(active);
+        *index = Index { current, items };
+        Ok(changed)
+    }
+
+    pub(super) fn grant(&self, id: Uuid) -> Outcome<Grant> {
+        let index = self.0.read().map_err(|_| DENIED)?;
+        let project = index.items.get(&id).ok_or(DENIED)?;
+        Ok(Grant {
+            id,
+            path: project.path.clone(),
+        })
+    }
+
+    pub(super) fn describe(&self, grant: &Grant) -> Outcome<String> {
+        let project = self.get(std::slice::from_ref(grant), Some(grant.id))?;
+        if !printable(&project.path) || project.path.is_empty() {
+            return Err("项目目录含不可见字符".into());
+        }
+        Ok(format!(
+            "{} · {}  {}",
+            project.name, project.env, project.path
+        ))
+    }
+
+    fn get(&self, grants: &[Grant], id: Option<Uuid>) -> Outcome<Project> {
+        let index = self.0.read().map_err(|_| DENIED)?;
+        let id = id.or(index.current).ok_or(DENIED)?;
+        let grant = grants.iter().find(|grant| grant.id == id).ok_or(DENIED)?;
+        index
+            .authorized(grant)
+            .cloned()
+            .ok_or_else(|| DENIED.into())
+    }
+}
+
+impl Index {
+    fn authorized(&self, grant: &Grant) -> Option<&Project> {
+        self.items.get(&grant.id).filter(|project| {
+            project.path == grant.path
+                && [&project.name, &project.env]
+                    .into_iter()
+                    .all(|value| !value.trim().is_empty() && value.len() <= 512 && printable(value))
+        })
+    }
+}
+
+pub(in crate::mcp::host) struct Link {
+    pub tools: Arc<Vec<Entry>>,
+    pub cancel: CancellationToken,
+}
+
+struct Binding {
+    tools: Weak<Vec<Entry>>,
+    cancel: CancellationToken,
+}
+
+impl Drop for Binding {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+    }
+}
+
+pub(in crate::mcp::host) struct Access {
+    grants: Vec<Grant>,
+    directory: Directory,
+    binding: Mutex<Option<Binding>>,
+}
+
+impl Access {
+    pub(super) fn new(grants: Vec<Grant>, directory: Directory) -> Self {
+        Self {
+            grants,
+            directory,
+            binding: Mutex::default(),
+        }
+    }
+
+    pub(super) fn current(&self) -> Outcome<Uuid> {
+        Ok(self.directory.get(&self.grants, None)?.id)
+    }
+
+    pub(super) fn bind(&self, link: Option<Link>) {
+        *self.binding.lock().unwrap_or_else(|err| err.into_inner()) = link.map(|link| Binding {
+            tools: Arc::downgrade(&link.tools),
+            cancel: link.cancel,
+        });
+    }
+
+    pub(in crate::mcp::host) fn linked(&self) -> Option<Link> {
+        let binding = self.binding.lock().ok()?;
+        let live = binding
+            .as_ref()
+            .filter(|live| !live.cancel.is_cancelled())?;
+        Some(Link {
+            tools: live.tools.upgrade()?,
+            cancel: live.cancel.clone(),
+        })
+    }
+
+    pub(in crate::mcp::host) fn list(&self) -> Outcome<CallToolResult> {
+        let index = self.directory.0.read().map_err(|_| DENIED)?;
+        let projects: Vec<_> = self
+            .grants
+            .iter()
+            .filter_map(|grant| {
+                let project = index.authorized(grant)?;
+                Some(
+                    json!({"id":project.id,"name":project.name,"env":project.env,
+                "active":index.current == Some(project.id)}),
+                )
+            })
+            .collect();
+        Ok(CallToolResult::structured(json!({"projects":projects})))
+    }
+
+    pub(in crate::mcp::host) async fn summary(
+        &self,
+        args: Map<String, Value>,
+    ) -> Outcome<CallToolResult> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields, rename_all = "camelCase")]
+        struct Target {
+            project_id: Uuid,
+        }
+        let id = if args.is_empty() {
+            None
+        } else {
+            Some(
+                serde_json::from_value::<Target>(Value::Object(args))
+                    .map_err(|_| "只接受有效的 projectId")?
+                    .project_id,
+            )
+        };
+        let project = self.directory.get(&self.grants, id)?;
+        let (branch, commit, changes) = crate::workspace::git_summary(project.path.clone())
+            .await
+            .map_err(|_| "授权的项目目录不可用")?;
+        if self.directory.get(&self.grants, id)? != project {
+            return Err("项目已变化，请重新查询".into());
+        }
+        let summary = Summary {
+            name: project.name,
+            env: project.env,
+            stack: project.stack,
+            branch,
+            commit,
+            changes,
+        };
+        if !summary.valid() {
+            return Err("项目摘要字段无效".into());
+        }
+        Ok(CallToolResult::structured(json!(summary)))
+    }
+}
+
+pub(super) fn tools(ports: bool) -> Vec<Entry> {
+    let mut tools = vec![
+        Entry::read_only(
+            "dockyard_projects",
+            "列出已授权的项目 ID、名称、环境和选中状态",
+            json!({"type":"object","properties":{},"additionalProperties":false}),
+            Source::Projects,
+        ),
+        Entry::read_only(
+            "dockyard_workspace",
+            "查询已授权的项目摘要与 Git 状态。省略 projectId 时使用当前项目",
+            json!({"type":"object","properties":{"projectId":{"type":"string","format":"uuid"}},"additionalProperties":false}),
+            Source::Project,
+        ),
+    ];
+    if ports {
+        tools.push(Entry::port());
+    }
+    tools
+}

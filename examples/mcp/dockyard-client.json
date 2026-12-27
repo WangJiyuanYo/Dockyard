@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "dockyard": {
+      "type": "http",
+      "url": "http://127.0.0.1:18642/mcp",
+      "headers": {
+        "Authorization": "Bearer <DOCKYARD_SESSION_TOKEN>"
+      }
+    }
+  }
+}

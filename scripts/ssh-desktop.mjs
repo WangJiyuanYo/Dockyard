@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+import { promisify } from 'node:util'
+import { withSshFixture } from './ssh-fixture.mjs'
+
+export async function verifySsh(page, { pid, screenshot, ipc }) {
+  const field = name => page.getByTestId(`ssh-${name}`)
+  const ready = () => field('status').filter({ hasText: /^已连接$/ }).waitFor({ timeout: 12000 })
+  const idle = () => field('status').filter({ hasText: /^未连接$/ }).waitFor()
+  const compact = async name => {
+    const original = page.viewportSize()
+    await page.setViewportSize({ width: 850, height: 590 })
+    await delay(220)
+    assert(await field('page').evaluate(element => element.scrollWidth <= element.clientWidth + 1))
+    await screenshot(page, name)
+    await page.setViewportSize(original ?? { width: 1360, height: 870 })
+  }
+  await withSshFixture(async test => {
+    const answer = (action, fingerprint = test.fingerprint) => promisify(execFile)('pwsh.exe', [
+      '-NoProfile', '-NonInteractive', '-File', 'scripts/confirm-ssh-fixture.ps1',
+      String(pid), test.marker, String(test.port), fingerprint, test.keyHash, action,
+    ], { windowsHide: true, timeout: 19000 })
+    const login = async (secret, action) => {
+      await field('secret').fill(secret)
+      await Promise.all([field('connect').click(), action ? answer(action) : Promise.resolve()])
+    }
+    await page.keyboard.press('Control+Shift+s')
+    await field('host').fill(test.host)
+    await field('port').fill(String(test.port))
+    await field('user').fill(test.user)
+    await field('name').fill('Linux · 本地验证')
+    await field('save').click()
+    await field('server').waitFor()
+    await screenshot(page, 'ssh-connect')
+    await compact('ssh-connect-compact')
+    await login(test.credential, 'cancel')
+    await field('error').filter({ hasText: '已取消' }).waitFor()
+    assert.equal(test.attempts, 0)
+    assert.equal(await field('secret').inputValue(), '')
+    await login(test.credential, 'trust')
+    await ready()
+    assert.equal(test.reads, 1)
+    assert((await field('fingerprint').innerText()).includes(test.fingerprint))
+    assert.equal(await field('java-row').count(), 3)
+    const orders = field('java-row').filter({ hasText: 'orders-api.jar' })
+    await orders.locator('button[aria-expanded]').click()
+    const details = await orders.innerText()
+    for (const term of ['8080', '8443', '/srv/orders/orders-api.jar', '/opt/jdk-17/bin/java']) assert(details.includes(term))
+    await screenshot(page, 'ssh-java')
+    await field('search').fill('8443')
+    assert.equal(await field('java-row').count(), 1)
+    assert.match(await field('export').getAttribute('title'), /筛选后的Java 进程/)
+    await Promise.all([field('export').click(), answer('export')])
+    assert.equal(test.reads, 1)
+    await field('search').fill('')
+    await field('tab-docker').click()
+    assert.equal(await field('docker-row').count(), 3)
+    await field('search').fill('5432')
+    assert.equal(await field('docker-row').count(), 1)
+    assert((await field('docker').innerText()).includes('postgres:16'))
+    await field('search').fill('')
+    await field('docker-row').first().locator('button[aria-expanded]').click()
+    assert((await field('docker').innerText()).includes('orders_default'))
+    await screenshot(page, 'ssh-docker')
+    await compact('ssh-docker-compact')
+    test.mode = 'partial'
+    await field('refresh').click()
+    await field('error').filter({ hasText: '仍显示上次结果' }).waitFor()
+    assert.equal(await field('docker-row').count(), 3)
+    test.mode = 'warning'
+    await field('refresh').click()
+    await field('warning').filter({ hasText: 'Docker' }).waitFor()
+    test.mode = 'ok'
+    await field('refresh').click()
+    await ready()
+    await field('tab-java').click()
+    await field('java-row').filter({ hasText: '3651' }).waitFor()
+    await field('disconnect').click()
+    await idle()
+    await login(randomUUID())
+    await field('error').filter({ hasText: '认证失败' }).waitFor()
+    assert.equal(test.reads, 4)
+    await field('auth').selectOption('key')
+    await field('key-path').fill(test.keyPath)
+    await compact('ssh-key-compact')
+    await login(randomUUID(), 'key')
+    await field('error').filter({ hasText: '无法解锁私钥' }).waitFor()
+    assert.equal(test.signed, 0)
+    await login(test.phrase, 'key')
+    await ready()
+    assert.equal(test.signed, 1)
+    assert.equal(test.reads, 5)
+    await delay(400)
+    const persisted = await ipc(page, 'load_state')
+    assert(persisted.includes('Linux · 本地验证'))
+    for (const term of [test.credential, test.phrase, test.marker, test.fingerprint, 'orders-api.jar', 'orders-db']) {
+      assert(!persisted.includes(term), 'Unexpected SSH data in workspace')
+    }
+    assert(!(await field('page').innerText()).includes(test.marker))
+    test.mode = 'hold'
+    await field('refresh').click()
+    for (let attempt = 0; attempt < 50 && test.reads < 6; attempt++) await delay(50)
+    assert.equal(test.reads, 6)
+    await field('cancel').click()
+    await idle()
+    test.mode = 'ok'
+    await test.useRsa()
+    await login('', 'key')
+    await ready()
+    assert.equal(test.signed, 2)
+    assert.equal(test.reads, 7)
+    await page.keyboard.press('Control+1')
+    await page.getByRole('button', { name: 'SSH 服务器', exact: true }).click()
+    await ready()
+    assert.equal(test.reads, 7)
+    await field('disconnect').click()
+    await idle()
+    await field('auth').selectOption({ label: '密码' })
+    const previous = test.fingerprint
+    const attempts = test.attempts
+    await test.rotate()
+    await login(test.credential)
+    await field('error').filter({ hasText: '指纹已变化' }).waitFor()
+    assert.equal(test.attempts, attempts)
+    await Promise.all([field('forget').click(), answer('forget', previous)])
+    await page.getByText(/已忘记 .* 的指纹/).waitFor()
+    const environment = page.getByLabel('当前环境')
+    const initial = await environment.inputValue()
+    await environment.selectOption(initial === 'Test' ? 'Dev' : 'Test')
+    assert.equal(await field('host').inputValue(), '')
+    await environment.selectOption(initial)
+    assert.equal(await field('host').inputValue(), test.host)
+    assert.equal(await field('secret').inputValue(), '')
+    await idle()
+  })
+}

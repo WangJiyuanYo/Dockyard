@@ -1,0 +1,24 @@
+.gd-group { padding:7px 6px 4px; color:var(--muted); font-size:11.5px; font-weight:600 }
+.gd-file:hover { background:var(--hover); border-radius:6px }
+.gd-file button.icon { width:28px; justify-content:center; padding:0 }
+.gd-file .dy-code { flex:none; text-align:center }
+.gd-file [data-code="A"],.gd-file [data-code="U"] { color:var(--accent) }
+.gd-file [data-code="D"] { color:var(--danger) }
+.dy-modal:has(.gd-preview) { width:min(1180px,94vw); height:86vh; max-height:92vh; overflow:hidden }
+.gd-preview { flex:1; gap:8px }
+.gd-preview button[aria-pressed=true] { color:var(--accent); background:var(--soft) }
+.gd-preview select { text-overflow:ellipsis }
+.gd-caption { background:var(--faint); border:1px solid var(--border); padding:6px 12px; border-radius:6px 6px 0 0 }
+.gd-scroll { position:relative; overflow:auto; margin-top:-9px; border:1px solid var(--border); border-radius:0 0 6px 6px; background:var(--bg); user-select:text }
+.gd-scroll:focus-visible { outline:1px solid var(--accent) }
+.gd-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+.gd-pair > :last-child { border-left:1px solid var(--border) }
+.gd-gap { background:repeating-linear-gradient(135deg,var(--faint) 0 4px,var(--border) 4px 5px) }
+.gd-cell { --mark:var(--muted); display:flex; padding-right:8px; font:12px/21px var(--mono); min-height:21px }
+.gd-cell[data-line=add] { --mark:var(--accent) }
+.gd-cell[data-line=delete] { --mark:var(--danger) }
+.gd-cell:not([data-line=context]) { background:color-mix(in srgb,var(--mark) 15%,var(--bg)); box-shadow:inset 3px 0 var(--mark) }
+.gd-cell span,.gd-cell b { flex:none; user-select:none; color:var(--mark); text-align:center; width:24px }
+.gd-cell span { width:5.5ch; text-align:right; padding-right:7px; border-right:1px solid var(--border) }
+.gd-cell code { white-space:pre-wrap; overflow-wrap:anywhere; line-height:inherit; tab-size:4; min-width:0 }
+.gd-cell small { margin-left:8px; color:var(--warn); user-select:none }

@@ -1,0 +1,19 @@
+.sn-browser { display:grid; grid-template-columns:minmax(165px,26%) minmax(0,1fr); border-block:1px solid var(--border); min-height:330px }
+.sn-browser nav { padding:12px 12px 12px 0; border-right:1px solid var(--border); max-height:calc(100vh - 250px); overflow:auto }
+.sn-browser nav button { padding:9px 12px; width:100%; justify-content:start; margin-bottom:3px }
+.sn-browser nav small { display:block; margin-top:3px }
+.sn-detail { padding:16px 0 18px 20px; min-width:0 }
+.sn-copy { margin:15px 0 10px; font-size:12px }
+.sn-code { background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:16px; line-height:1.8; tab-size:4; overflow:auto; max-height:50vh; min-height:160px; white-space:pre-wrap; overflow-wrap:anywhere }
+.sn-detail details { margin-top:12px; font-size:12px }
+.sn-detail details pre { min-height:0; margin-top:8px }
+.sn-fields { gap:6px }
+.sn-fields button { font-size:12px; padding:4px 8px }
+.sn-edit textarea { min-height:125px; height:min(26vh,220px); tab-size:4 }
+@container (max-width:610px) {
+  .sn-browser { grid-template-columns:minmax(0,1fr) }
+  .sn-browser nav { max-height:145px; border:0; border-bottom:1px solid var(--border); padding-right:0 }
+  .sn-browser nav small { display:inline; margin-left:10px }
+  .sn-detail { padding-left:0 }
+  .sn-page .dy-title { gap:6px; flex-wrap:wrap }
+}

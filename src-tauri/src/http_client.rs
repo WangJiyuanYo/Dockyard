@@ -1,0 +1,352 @@
+use reqwest::{
+    header::{HeaderName, HeaderValue},
+    redirect, retry, Client, Method, Request, Url,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::HashMap,
+    future::Future,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+use tauri::{AppHandle, State};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tokio::{sync::oneshot, time::timeout};
+
+const MAX_URL: usize = 16 * 1024;
+const MAX_HEADERS: usize = 96;
+const MAX_HEADER_BYTES: usize = 64 * 1024;
+const MAX_BODY: usize = 1024 * 1024;
+const MAX_RESPONSE: usize = 4 * 1024 * 1024;
+type Outcome<T> = Result<T, &'static str>;
+
+#[derive(Deserialize, PartialEq)]
+enum Environment {
+    Local,
+    Dev,
+    Test,
+    Staging,
+    Production,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SendRequest {
+    id: String,
+    environment: Environment,
+    method: String,
+    url: String,
+    headers: Vec<(String, String)>,
+    body: Option<String>,
+    timeout_ms: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpResponse {
+    status: u16,
+    reason: &'static str,
+    elapsed_ms: u64,
+    size: usize,
+    headers: Vec<(String, String)>,
+    body: String,
+    lossy: bool,
+}
+
+#[derive(Default)]
+pub struct Requests {
+    active: Mutex<HashMap<String, Option<oneshot::Sender<()>>>>,
+}
+
+struct Pending<'a> {
+    owner: &'a Requests,
+    id: &'a str,
+}
+
+impl Drop for Pending<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut active) = self.owner.active.lock() {
+            active.remove(self.id);
+        }
+    }
+}
+
+impl Requests {
+    fn register<'a>(&'a self, id: &'a str) -> Outcome<(Pending<'a>, oneshot::Receiver<()>)> {
+        if id.is_empty()
+            || id.len() > 64
+            || !id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        {
+            return Err("invalidId");
+        }
+        let mut active = self.active.lock().map_err(|_| "busy")?;
+        if active.len() >= 4 || active.contains_key(id) {
+            return Err("busy");
+        }
+        let (sender, receiver) = oneshot::channel();
+        active.insert(id.to_owned(), Some(sender));
+        Ok((Pending { owner: self, id }, receiver))
+    }
+
+    fn cancel(&self, id: &str) -> bool {
+        self.active
+            .lock()
+            .ok()
+            .and_then(|mut active| active.get_mut(id)?.take())
+            .is_some_and(|sender| sender.send(()).is_ok())
+    }
+
+    async fn run<F>(
+        &self,
+        input: SendRequest,
+        confirm: impl FnOnce(String) -> F,
+    ) -> Outcome<HttpResponse>
+    where
+        F: Future<Output = bool>,
+    {
+        let (_pending, mut cancelled) = self.register(&input.id)?;
+        let request = prepare(&input)?;
+        if let Some(message) = confirmation(&request, &input.environment) {
+            tokio::select! {
+                biased;
+                _ = &mut cancelled => return Err("cancelled"),
+                choice = timeout(Duration::from_secs(120), confirm(message)) => {
+                    if !choice.map_err(|_| "expired")? {
+                        return Err("cancelled");
+                    }
+                }
+            }
+        }
+        tokio::select! {
+            biased;
+            _ = cancelled => Err("cancelled"),
+            result = execute(request) => result,
+        }
+    }
+}
+
+fn address(raw: &str) -> Outcome<Url> {
+    if raw.len() > MAX_URL
+        || raw.contains(['\\', '#'])
+        || raw.chars().any(|ch| ch.is_control() || ch.is_whitespace())
+    {
+        return Err("invalidUrl");
+    }
+    let (scheme, rest) = raw.split_once("://").ok_or("invalidUrl")?;
+    let authority = rest.split(['/', '?']).next().unwrap_or_default();
+    let url = Url::parse(raw).map_err(|_| "invalidUrl")?;
+    if !matches!(url.scheme(), "http" | "https")
+        || !scheme.eq_ignore_ascii_case(url.scheme())
+        || !url.has_host()
+        || url.as_str().len() > MAX_URL
+        || authority.is_empty()
+        || authority.contains('@')
+        || url.authority().contains('@')
+    {
+        return Err("invalidUrl");
+    }
+    Ok(url)
+}
+
+fn prepare(input: &SendRequest) -> Outcome<Request> {
+    let method = match input.method.as_str() {
+        "GET" => Method::GET,
+        "HEAD" => Method::HEAD,
+        "OPTIONS" => Method::OPTIONS,
+        "POST" => Method::POST,
+        "PUT" => Method::PUT,
+        "PATCH" => Method::PATCH,
+        "DELETE" => Method::DELETE,
+        _ => return Err("invalidMethod"),
+    };
+    if !(100..=120_000).contains(&input.timeout_ms) {
+        return Err("invalidTimeout");
+    }
+    if input.headers.len() > MAX_HEADERS {
+        return Err("headerLimit");
+    }
+    if input.body.is_some() && matches!(method, Method::GET | Method::HEAD) {
+        return Err("invalidBody");
+    }
+    if input
+        .body
+        .as_ref()
+        .is_some_and(|body| body.len() > MAX_BODY)
+    {
+        return Err("bodyLimit");
+    }
+    let mut request = Request::new(method, address(&input.url)?);
+    *request.timeout_mut() = Some(Duration::from_millis(input.timeout_ms));
+    *request.body_mut() = input.body.clone().map(Into::into);
+    let mut bytes = 0;
+    for (key, value) in &input.headers {
+        bytes += key.len() + value.len() + 4;
+        if bytes > MAX_HEADER_BYTES {
+            return Err("headerLimit");
+        }
+        let name = HeaderName::from_bytes(key.as_bytes()).map_err(|_| "invalidHeader")?;
+        if name.as_str().starts_with("proxy-")
+            || matches!(
+                name.as_str(),
+                "host"
+                    | "connection"
+                    | "content-length"
+                    | "transfer-encoding"
+                    | "upgrade"
+                    | "keep-alive"
+                    | "te"
+                    | "trailer"
+                    | "expect"
+            )
+            || request.headers().contains_key(&name)
+        {
+            return Err("reservedHeader");
+        }
+        let mut header = HeaderValue::from_str(value).map_err(|_| "invalidHeader")?;
+        header.set_sensitive(true);
+        request.headers_mut().insert(name, header);
+    }
+    Ok(request)
+}
+
+fn confirmation(request: &Request, environment: &Environment) -> Option<String> {
+    let production = *environment == Environment::Production;
+    let changes = !matches!(
+        *request.method(),
+        Method::GET | Method::HEAD | Method::OPTIONS
+    ) || [
+        "x-http-method-override",
+        "x-http-method",
+        "x-method-override",
+    ]
+    .iter()
+    .any(|key| request.headers().contains_key(*key));
+    if !production && !changes {
+        return None;
+    }
+    let target = request.url().origin().ascii_serialization();
+    let scope = if production { "生产环境 · " } else { "" };
+    Some(format!(
+        "{scope}{}  {target}\n\n本次请求可能影响远端数据。请核对目标、参数与凭证，确定发送一次？",
+        request.method()
+    ))
+}
+
+fn transport_error(error: reqwest::Error) -> &'static str {
+    if error.is_timeout() {
+        "timeout"
+    } else if error.is_connect() {
+        "connect"
+    } else if error.is_body() || error.is_decode() {
+        "read"
+    } else {
+        "transport"
+    }
+}
+
+fn response_header(key: &str, value: &HeaderValue) -> String {
+    if [
+        "cookie",
+        "auth",
+        "token",
+        "secret",
+        "session",
+        "key",
+        "credential",
+        "signature",
+    ]
+    .iter()
+    .any(|field| key.contains(field))
+        || matches!(key, "location" | "content-location" | "refresh" | "link")
+            && value
+                .as_bytes()
+                .iter()
+                .any(|byte| matches!(byte, b'?' | b'@' | b'#'))
+    {
+        return "••••••".into();
+    }
+    String::from_utf8_lossy(value.as_bytes()).into_owned()
+}
+
+async fn execute(request: Request) -> Outcome<HttpResponse> {
+    let started = Instant::now();
+    let client = Client::builder()
+        .tls_backend_native()
+        .redirect(redirect::Policy::none())
+        .retry(retry::never())
+        .referer(false)
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|_| "client")?;
+    let mut response = client.execute(request).await.map_err(transport_error)?;
+    if response
+        .content_length()
+        .is_some_and(|len| len > MAX_RESPONSE as u64)
+    {
+        return Err("responseLimit");
+    }
+    let status = response.status();
+    let mut headers = Vec::new();
+    let mut bytes = 0;
+    for (key, value) in response.headers() {
+        bytes += key.as_str().len() + value.as_bytes().len() + 4;
+        if bytes > MAX_HEADER_BYTES || headers.len() >= MAX_HEADERS {
+            return Err("responseHeaders");
+        }
+        headers.push((key.to_string(), response_header(key.as_str(), value)));
+    }
+    let mut data = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
+        if chunk.len() > MAX_RESPONSE - data.len() {
+            return Err("responseLimit");
+        }
+        data.extend_from_slice(&chunk);
+    }
+    let size = data.len();
+    let (body, lossy) = match String::from_utf8(data) {
+        Ok(text) => (text, false),
+        Err(error) => (String::from_utf8_lossy(error.as_bytes()).into_owned(), true),
+    };
+    Ok(HttpResponse {
+        status: status.as_u16(),
+        reason: status.canonical_reason().unwrap_or(""),
+        elapsed_ms: started.elapsed().as_millis() as u64,
+        size,
+        headers,
+        body,
+        lossy,
+    })
+}
+
+#[tauri::command]
+pub async fn http_send(
+    app: AppHandle,
+    state: State<'_, Requests>,
+    request: SendRequest,
+) -> Result<HttpResponse, &'static str> {
+    state
+        .run(request, |message| async move {
+            let (sender, receiver) = oneshot::channel();
+            app.dialog()
+                .message(message)
+                .title("确认发送 HTTP 请求")
+                .kind(MessageDialogKind::Warning)
+                .buttons(MessageDialogButtons::OkCancel)
+                .show(move |ok| {
+                    let _ = sender.send(ok);
+                });
+            receiver.await.unwrap_or(false)
+        })
+        .await
+}
+
+#[tauri::command]
+pub fn http_cancel(state: State<'_, Requests>, id: String) -> bool {
+    state.cancel(&id)
+}
+
+#[cfg(test)]
+mod tests;
