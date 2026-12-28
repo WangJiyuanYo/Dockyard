@@ -1,4 +1,4 @@
-use super::{credentials, inventory, trust, Auth, Outcome, Reply, Request, IDLE, OFFLINE};
+use super::{credentials, inventory, trust, Auth, Outcome, Reply, Request, Ssh, IDLE, OFFLINE};
 use russh::{
     client,
     keys::{Algorithm, HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate},
@@ -7,7 +7,7 @@ use russh::{
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use tauri::WebviewWindow;
 use tokio::{
-    sync::{mpsc, oneshot, Mutex},
+    sync::{mpsc, oneshot},
     time::{sleep, timeout},
 };
 use tokio_util::sync::CancellationToken;
@@ -44,12 +44,11 @@ impl client::Handler for Verifier {
 
 pub(super) async fn connect(
     window: &WebviewWindow,
-    dialog: &Arc<Mutex<()>>,
+    ssh: &Ssh,
     directory: PathBuf,
     label: String,
     request: &mut Request,
 ) -> Outcome<(Client, String, Option<credentials::Sealed>)> {
-    let mut pins = trust::Pins::load(directory.clone())?;
     let mut config = client::Config::default();
     config.inactivity_timeout = Some(IDLE);
     config.keepalive_interval = Some(Duration::from_secs(45));
@@ -67,15 +66,20 @@ pub(super) async fn connect(
         value = challenge => value.map_err(|_| HANDSHAKE)?,
         _ = sleep(ATTEMPT) => return Err("SSH 连接超时，请检查主机和端口".into()),
     };
-    let known = pins.known(&label, &fingerprint)?;
-    let sealed = credentials::prepare(&directory, request, &fingerprint, known)?;
-    trust::authorize(window, dialog, request, &label, &fingerprint, known).await?;
-    permit.send(true).map_err(|_| HANDSHAKE)?;
-    let mut client = timeout(ATTEMPT, &mut handshake)
-        .await
-        .map_err(|_| "SSH 握手超时，请重新连接")?
-        .map_err(|_| HANDSHAKE)?;
-    pins.remember(label, fingerprint.clone())?;
+    let (mut client, sealed) = {
+        let _trust = ssh.trust.lock().await;
+        let mut pins = trust::Pins::load(directory.clone())?;
+        let known = pins.known(&label, &fingerprint)?;
+        let sealed = credentials::prepare(&directory, request, &fingerprint, known)?;
+        trust::authorize(window, &ssh.dialog, request, &label, &fingerprint, known).await?;
+        permit.send(true).map_err(|_| HANDSHAKE)?;
+        let client = timeout(ATTEMPT, &mut handshake)
+            .await
+            .map_err(|_| "SSH 握手超时，请重新连接")?
+            .map_err(|_| HANDSHAKE)?;
+        pins.remember(label, fingerprint.clone())?;
+        (client, sealed)
+    };
     timeout(Duration::from_secs(30), authenticate(&mut client, request))
         .await
         .map_err(|_| "SSH 认证超时，请重新连接")??;

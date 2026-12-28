@@ -1038,7 +1038,7 @@ dependencies = [
 
 [[package]]
 name = "dockyard"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "aho-corasick",
  "axum",

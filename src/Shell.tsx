@@ -39,7 +39,7 @@ export function Titlebar({ project }: { project?: Project }) {
 }
 export function Navigation() {
   const { data, page, panel } = useStore()
-  const connected = useSshTarget(state => !!state.target)
+  const connected = useSshTarget(state => state.targets.length > 0)
   return <nav className="dy-rail">
     {([[LayoutDashboard, '工作台'], [History, '工作现场'], [PlugZap, 'MCP 中心'], [Wrench, '开发工具'], [Link2, '项目资源'], [FileCode2, '项目片段'], [Network, '端口管理'], [Send, 'HTTP 调试'], [Workflow, '服务编排'], [ShipWheel, 'Kubernetes'], [Server, 'SSH 服务器'], [Vault, '私密空间']] as const)
       .map(([Icon, name], index) => {

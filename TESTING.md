@@ -30,8 +30,9 @@ npm run test:all
 | `npm run test:versions` | 复用 QA 构建，运行 UI22、UI23、UI24 和 WebView 错误检查。UI24 首次运行会访问 Kubernetes 官方发布站 |
 | `node scripts/kube-fixture.mjs --operations` | 真实 kubectl 对两个匿名回环 API 执行诊断、变更及拒绝用例 |
 | `npm run test:operations` | 复用 QA 构建，运行 UI22、UI23、UI25 和 WebView 错误检查。首次匹配 `v1.20.15` 需要联网 |
-| `npm run test:ssh` | 复用 QA 构建，运行 UI26–UI29 和 WebView 错误检查。使用本机临时 SSH 服务和临时身份，独立于 `test:all` |
+| `npm run test:ssh` | 复用 QA 构建，运行 UI26–UI29、UI37 和 WebView 错误检查。使用本机临时 SSH 服务和临时身份，独立于 `test:all` |
 | `npm run test:ssh -- --credentials` | 单独运行 UI29 及 WebView 错误检查，验证真实进程重启后的凭据复用和删除 |
+| `npm run test:ssh -- --multi` | 单独运行 UI37 及 WebView 错误检查，验证两台服务器独立连接及 MCP 授权 |
 | `npm run test:agents` | 复用 QA 构建，单独运行 UI30。验证两个常驻 Agent、托盘、项目切换及跨进程授权 |
 | `npm run test:http` | UI36、UI31–UI33 和 UI16。三个独立回环 HTTP 服务覆盖临时请求和两个项目环境，验证导航、跨进程复用与轮换、同名头覆盖、跨源禁用、401 诊断、JWT 和 JSON 路径。结果写入 `qa-output/desktop-http.json` |
 | `npm run test:privacy` | UI34、UI35 与 UI16。使用独立 QA 标识和随机临时凭据，覆盖两次真实桌面启动，结果写入 `qa-output/desktop-privacy.json` |
@@ -224,6 +225,7 @@ npm run test:versions
 | UI34 | 无项目时新建全局凭据，导入两个项目，创建账号、密钥及连接信息，编辑、收藏、取消复制并切换环境和项目 | 输入超限会完整保留并拒绝保存，编辑不回显已存值。全局凭据可用，其他项目或环境的凭据不可见 |
 | UI35 | 重启后用命令面板打开文本脱敏，检查重复替换、手动选区、预览复制、回复还原取消、清空及删除 | 预览不含临时凭据，补充选区保留原映射，清空后拒绝复用，紧凑窗口操作按钮可见，工作区无凭据内容 |
 | UI36 | 未添加项目时依次点 HTTP 调试和服务编排，检查其他项目页、命令面板、端口预填、临时请求、切页及首次导入 | 相对地址被拦截，预填后直接切页保留新地址、清除旧请求头。首次 GET 无认证和租户头。第二次手动带入随机令牌，回显默认隐藏，脱敏预览不出现令牌且不重发。临时输入不写入工作区，导入后仍在编排页 |
+| UI37 | 在独立工作区连接两个随机回环 SSH 服务，分别保存和临时连接，切换清单、刷新与断开，并通过 MCP 授权其中一台 | 两台同时在线，各有自己的清单。刷新或断开未授权服务器时，Agent 仍能读取已授权服务器。断开已授权服务器后令牌失效 |
 
 编号用于稳定引用。UI21 最先执行，UI12–14 和 UI17–20 在首次关闭前执行，UI15 复用 UI11 的临时仓库，UI11 的耗时包含 UI15。UI16 最后执行。`scripts/development.mjs` 创建随机本机回环 HTTP 服务并在完成或失败后关闭。截图包括 `qa-output/ports-external-light.png`、`qa-output/ports-terminated.png`、`qa-output/ports-compact.png`、`qa-output/http.png`、`qa-output/service-plan.png` 和 `qa-output/git-diff.png`。
 

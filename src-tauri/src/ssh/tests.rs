@@ -278,28 +278,35 @@ fn encrypted_pins_are_durable_and_cannot_be_overwritten_silently() {
 }
 
 #[test]
-fn only_the_active_connection_can_issue_queries_or_cancel() {
+fn each_connection_has_an_independent_lifetime_and_endpoint() {
     let ssh = Ssh::default();
     let first = Uuid::new_v4();
     let second = Uuid::new_v4();
-    let stopped = ssh.reserve(first).unwrap();
+    let stopped = ssh.reserve(first, "first:22".into()).unwrap();
     assert!(ssh.live(first).is_none());
-    assert!(ssh.reserve(second).is_err());
-    ssh.disconnect(Some(second));
-    assert!(!stopped.is_cancelled());
-    ssh.disconnect(Some(first));
-    assert!(stopped.is_cancelled());
-    let active = ssh.reserve(second).unwrap();
+    assert!(ssh.reserve(first, "second:22".into()).is_err());
+    let active = ssh.reserve(second, "second:22".into()).unwrap();
+    assert!(ssh.uses_endpoint("first:22").unwrap());
+    assert!(ssh.uses_endpoint("second:22").unwrap());
+    assert!(!ssh.uses_endpoint("elsewhere:22").unwrap());
     let (tx, rx) = mpsc::channel(1);
-    ssh.current.lock().unwrap().as_mut().unwrap().session = Some(Arc::new(Session::new(
-        "app:22".into(),
+    let session = Arc::new(Session::new(
+        "second:22".into(),
         "ops".into(),
         active.clone(),
         tx,
-    )));
-    ssh.disconnect(Some(first));
+    ));
+    ssh.sessions
+        .lock()
+        .unwrap()
+        .get_mut(&second)
+        .unwrap()
+        .session = Some(session);
+    ssh.disconnect(first);
+    assert!(stopped.is_cancelled());
     assert!(!active.is_cancelled());
     assert!(ssh.live(first).is_none());
+    assert!(!ssh.uses_endpoint("first:22").unwrap());
     assert!(ssh.live(second).is_some());
     assert!(ssh.shared(second).is_err());
     drop(rx);
@@ -308,14 +315,28 @@ fn only_the_active_connection_can_issue_queries_or_cancel() {
     assert!(active.is_cancelled());
 }
 
+#[test]
+fn session_limit_prunes_expired_slots_and_clear_stops_all() {
+    let ssh = Ssh::default();
+    let mut slots: Vec<_> = (0..MAX_SESSIONS)
+        .map(|_| ssh.reserve(Uuid::new_v4(), "app:22".into()).unwrap())
+        .collect();
+    assert!(ssh.reserve(Uuid::new_v4(), "app:22".into()).is_err());
+    slots[0].cancel();
+    slots.push(ssh.reserve(Uuid::new_v4(), "app:22".into()).unwrap());
+    ssh.clear();
+    assert!(slots.iter().all(CancellationToken::is_cancelled));
+    assert!(!ssh.uses_endpoint("app:22").unwrap());
+}
+
 #[tokio::test]
 async fn snapshot_is_single_flight_preserves_success_and_expires_on_disconnect() {
     let ssh = Ssh::default();
     let id = Uuid::new_v4();
-    let stop = ssh.reserve(id).unwrap();
+    let stop = ssh.reserve(id, "app:22".into()).unwrap();
     let (sender, mut rx) = mpsc::channel(1);
     let session = Arc::new(Session::new("app:22".into(), "ops".into(), stop, sender));
-    ssh.current.lock().unwrap().as_mut().unwrap().session = Some(session.clone());
+    ssh.sessions.lock().unwrap().get_mut(&id).unwrap().session = Some(session.clone());
     assert!(ssh.shared(id).is_err());
     let (first, ()) = tokio::join!(session.refresh(), async {
         let reply = rx.recv().await.unwrap();
@@ -336,12 +357,12 @@ async fn snapshot_is_single_flight_preserves_success_and_expires_on_disconnect()
     assert!(Arc::ptr_eq(&session.latest().unwrap().data, &snapshot.data));
     let (cancelled, ()) = tokio::join!(session.refresh(), async {
         let mut reply = rx.recv().await.unwrap();
-        ssh.disconnect(Some(id));
+        ssh.disconnect(id);
         reply.closed().await;
     });
     assert!(cancelled.is_err());
     assert!(session.latest().is_err());
     assert!(ssh.shared(id).is_err());
-    ssh.reserve(id).unwrap();
+    ssh.reserve(id, "app:22".into()).unwrap();
     assert!(!session.active());
 }

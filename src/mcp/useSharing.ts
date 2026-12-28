@@ -16,6 +16,7 @@ const revoke = (scope: string) => invoke<void>('share_stop', { scope })
 export function useSharing(context: McpContext, servers: Server[], connections: Connections, visible: boolean): ShareProps {
   const kube = useKubeSession(state => state.targets)
   const ssh = useSshTarget(state => state.target)
+  const sshTargets = useSshTarget(state => state.targets)
   const [published, publish] = useState<ShareProps['published']>(null)
   const [busy, pending] = useState(false)
   const [error, failure] = useState('')
@@ -96,12 +97,13 @@ export function useSharing(context: McpContext, servers: Server[], connections: 
     const current = grant.current
     if (!current) return
     const { options } = current
-    const changed = !coversKube(kube, options.kube) || (options.ssh && options.ssh.session !== ssh?.session)
+    const changed = !coversKube(kube, options.kube)
+      || (options.ssh && !sshTargets.some(target => target.session === options.ssh?.session))
     const missing = options.tools.some(tool => !choices.some(item => item.session === tool.session && item.name === tool.name))
     if (changed || missing || (options.workspace && current.name !== context.name)) {
       void stop('共享范围已变化，已停止 MCP 共享')
     }
-  }, [kube, ssh, choices, context.name, stop])
+  }, [kube, sshTargets, choices, context.name, stop])
   const url = published?.url
   useEffect(() => {
     const current = grant.current
@@ -133,5 +135,10 @@ export function useSharing(context: McpContext, servers: Server[], connections: 
     void tick()
     return () => { disposed = true; window.clearTimeout(timer) }
   }, [url, visible, clear])
-  return { project: context.name, env: context.env, kube, ssh, choices, published, busy, error, start, stop: () => void stop() }
+  const shared = published?.ssh
+  return {
+    project: context.name, env: context.env, kube,
+    ssh: shared ? sshTargets.find(target => target.session === shared.session) : ssh, sshTargets,
+    choices, published, busy, error, start, stop: () => void stop(),
+  }
 }

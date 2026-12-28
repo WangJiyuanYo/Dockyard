@@ -1,42 +1,54 @@
 import { useRef, useState, type RefObject } from 'react'
-import { Check, ChevronDown, Eraser, Eye, EyeOff, Fingerprint, FolderOpen, LockKeyhole, Plug, Plus, Save, Server, ShieldCheck, Trash2 } from 'lucide-react'
+import { Check, Eraser, Eye, EyeOff, Fingerprint, FolderOpen, LockKeyhole, Plug, Plus, Save, Server, ShieldCheck, Trash2 } from 'lucide-react'
 import { desktop } from '../bridge'
 import { passwordAuth, savedCredential } from './model'
 import type { Ssh } from './useSsh'
 
+const phaseLabel = { idle: '未连接', connecting: '连接中', checking: '检查中', connected: '已连接', closing: '断开中' }
+
+export function ServerPicker({ ssh }: { ssh: Ssh }) {
+  const { draft, servers, temporary, phases, task, select, remove } = ssh
+  const profiles = [...servers, ...temporary]
+  if (!profiles.length) return null
+  const count = Object.values(phases).filter(phase => phase === 'connected' || phase === 'checking').length
+  return <div className="ssh-switcher row" aria-label="服务器连接">
+    <label className="grow row"><Server size={16} />
+      <select className="grow" data-testid="ssh-server" aria-label="切换服务器" value={draft.id}
+        disabled={!!task} onChange={event => select(event.target.value)}>
+        {!draft.id && <option value="">新服务器</option>}
+        {profiles.map(item => {
+          const phase = Object.hasOwn(phases, item.id) ? phases[item.id] ?? 'idle' : 'idle'
+          return <option key={item.id} value={item.id}>{item.name} · {phaseLabel[phase]}{temporary.includes(item) ? ' · 临时' : ''}</option>
+        })}
+      </select>
+    </label>
+    <span className={`ssh-count ${count ? 'accent' : 'muted'}`} data-testid="ssh-count">{count} 台在线</span>
+    <button type="button" className="outline" data-testid="ssh-add" disabled={!!task || !draft.id}
+      onClick={() => select('')}><Plus size={14} />新增服务器</button>
+    <button type="button" className="icon ssh-remove" data-testid="ssh-delete" aria-label="删除配置" title="删除配置"
+      disabled={!!task || !draft.id} onClick={() => void remove()}><Trash2 /></button>
+  </div>
+}
+
 export function Profiles({ ssh }: { ssh: Ssh }) {
-  const { draft, servers, locked, select, remove, edit, save } = ssh
+  const { draft, servers, locked, edit, save } = ssh
   const saved = servers.find(item => item.id === draft.id)
   const connected = ssh.session.phase === 'connected' || ssh.session.phase === 'checking'
   const unchanged = saved && draft.name === saved.name && draft.host === saved.host && Number(draft.port) === saved.port
     && draft.user === saved.user && draft.auth === saved.auth && draft.keyPath === saved.keyPath
-  const compact = connected && unchanged
-  return <div className={`ssh-profiles row ${compact ? 'ssh-saved' : ''}`}>
+  if (connected && unchanged) return <small className="ssh-method row">
+    <ShieldCheck size={14} />{draft.auth === passwordAuth ? '密码认证' : '私钥认证'} · 只读检查
+  </small>
+  return <div className="ssh-profiles row">
     <div className="ssh-server-field row grow">
       <Server size={15} className="muted" />
-      {!compact && <input className="grow" id="ssh-name" aria-label="服务器名称" data-testid="ssh-name" value={draft.name}
+      <input className="grow" id="ssh-name" aria-label="服务器名称" data-testid="ssh-name" value={draft.name}
         autoComplete="off" spellCheck={false} disabled={locked} placeholder="服务器名称（可选）"
-        title="留空时使用登录地址作为名称" onChange={event => edit('name', event.target.value)} />}
-      {!!servers.length && <div className="ssh-picker">
-        <select data-testid="ssh-server" aria-label="切换服务器" value={draft.id}
-          title={compact ? saved.name : '切换已保存的服务器'} onChange={event => select(event.target.value)} disabled={locked}>
-          {!saved && <option value="">新服务器</option>}
-          {servers.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select>
-        <ChevronDown size={14} />
-      </div>}
+        title="留空时使用登录地址作为名称" onChange={event => edit('name', event.target.value)} />
     </div>
-    {!!servers.length && <>
-      <button className="icon" data-testid="ssh-add" aria-label="新建服务器" title="新建服务器"
-        disabled={locked} onClick={() => select('')}><Plus /></button>
-      <button className="icon ssh-remove" data-testid="ssh-delete" aria-label="删除配置" title="删除配置"
-        disabled={locked || !saved} onClick={() => void remove()}><Trash2 /></button>
-    </>}
-    {compact ? <small className="ssh-method row">
-      <ShieldCheck size={14} />{draft.auth === passwordAuth ? '密码认证' : '私钥认证'} · 只读检查
-    </small> : <button type="button" className="outline ssh-save" data-testid="ssh-save" disabled={locked || unchanged} onClick={save}>
+    <button type="button" className="outline ssh-save" data-testid="ssh-save" disabled={locked || unchanged} onClick={save}>
       {unchanged ? <><Check size={14} />已保存</> : <><Save size={14} />{saved ? '保存修改' : '保存配置'}</>}
-    </button>}
+    </button>
   </div>
 }
 
@@ -157,7 +169,7 @@ export default function ConnectForm({ ssh }: { ssh: Ssh }) {
         <Plug size={15} />{session.error ? '重新连接' : '连接并检查'}
       </button>
       <small className="grow">{session.phase === 'connecting' ? '正在连接，请留意系统确认窗口。'
-        : '切换页面保留连接，15 分钟未刷新自动断开。'}</small>
+        : '切换页面保留连接，切换服务器也可同时在线。15 分钟未刷新自动断开。'}</small>
     </div>
   </form>
 }

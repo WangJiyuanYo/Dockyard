@@ -8,6 +8,7 @@ use inventory::Inventory;
 use serde::{Deserialize, Serialize};
 pub(crate) use session::Session;
 use std::{
+    collections::HashMap,
     net::IpAddr,
     sync::{Arc, Mutex},
     time::Duration,
@@ -23,6 +24,7 @@ type Reply = oneshot::Sender<Outcome<Inventory>>;
 const OFFLINE: &str = "SSH 会话已断开，请重新连接";
 const BUSY: &str = "已有 SSH 操作进行中，请稍后重试";
 const IDLE: Duration = Duration::from_secs(15 * 60);
+const MAX_SESSIONS: usize = 12;
 
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -155,13 +157,13 @@ impl Request {
 
 #[derive(Default)]
 pub(crate) struct Ssh {
-    current: Mutex<Option<Slot>>,
+    sessions: Mutex<HashMap<Uuid, Slot>>,
     trust: tokio::sync::Mutex<()>,
     dialog: Arc<tokio::sync::Mutex<()>>,
 }
 
 struct Slot {
-    id: Uuid,
+    label: String,
     stop: CancellationToken,
     session: Option<Arc<Session>>,
 }
@@ -173,25 +175,34 @@ impl Slot {
 }
 
 impl Ssh {
-    fn reserve(&self, id: Uuid) -> Outcome<CancellationToken> {
-        let mut current = self.current.lock().map_err(|_| BUSY)?;
-        if current.as_ref().is_some_and(Slot::active) {
-            return Err("请先断开当前 SSH 连接".into());
+    fn reserve(&self, id: Uuid, label: String) -> Outcome<CancellationToken> {
+        let mut sessions = self.sessions.lock().map_err(|_| BUSY)?;
+        sessions.retain(|_, slot| slot.active());
+        if sessions.contains_key(&id) {
+            return Err(BUSY.into());
+        }
+        if sessions.len() >= MAX_SESSIONS {
+            return Err(format!(
+                "最多同时连接 {MAX_SESSIONS} 台 SSH 服务器，请先断开一台"
+            ));
         }
         let stop = CancellationToken::new();
-        *current = Some(Slot {
+        sessions.insert(
             id,
-            stop: stop.clone(),
-            session: None,
-        });
+            Slot {
+                label,
+                stop: stop.clone(),
+                session: None,
+            },
+        );
         Ok(stop)
     }
 
     fn live(&self, id: Uuid) -> Option<Arc<Session>> {
-        let current = self.current.lock().ok()?;
-        current
-            .as_ref()
-            .filter(|slot| slot.id == id && slot.active())?
+        let sessions = self.sessions.lock().ok()?;
+        sessions
+            .get(&id)
+            .filter(|slot| slot.active())?
             .session
             .clone()
     }
@@ -202,18 +213,31 @@ impl Ssh {
         Ok(session)
     }
 
-    fn disconnect(&self, id: Option<Uuid>) {
-        let mut current = self
-            .current
+    fn disconnect(&self, id: Uuid) {
+        let mut sessions = self
+            .sessions
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        if let Some(slot) = current.take_if(|slot| id.is_none_or(|id| slot.id == id)) {
+        if let Some(slot) = sessions.remove(&id) {
             slot.stop.cancel();
         }
     }
 
     pub(crate) fn clear(&self) {
-        self.disconnect(None);
+        let mut sessions = self
+            .sessions
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        for (_, slot) in sessions.drain() {
+            slot.stop.cancel();
+        }
+    }
+
+    fn uses_endpoint(&self, label: &str) -> Outcome<bool> {
+        let sessions = self.sessions.lock().map_err(|_| BUSY)?;
+        Ok(sessions
+            .values()
+            .any(|slot| slot.label == label && slot.active()))
     }
 }
 
@@ -233,8 +257,7 @@ pub(crate) async fn ssh_connect(
 ) -> Outcome<Connected> {
     main_window(&window)?;
     let label = request.validate()?;
-    let _trust = ssh.trust.try_lock().map_err(|_| BUSY)?;
-    let stop = ssh.reserve(request.id)?;
+    let stop = ssh.reserve(request.id, label.clone())?;
     let guard = stop.clone().drop_guard();
     let directory = window
         .path()
@@ -243,12 +266,12 @@ pub(crate) async fn ssh_connect(
     let (client, fingerprint, sealed) = tokio::select! {
         biased;
         _ = stop.cancelled() => return Err(OFFLINE.into()),
-        result = transport::connect(&window, &ssh.dialog, directory, label.clone(), &mut request) => result?,
+        result = transport::connect(&window, &ssh, directory, label.clone(), &mut request) => result?,
     };
     let (sender, receiver) = mpsc::channel(1);
-    let mut current = ssh.current.lock().map_err(|_| BUSY)?;
-    let slot = current
-        .as_mut()
+    let mut sessions = ssh.sessions.lock().map_err(|_| BUSY)?;
+    let slot = sessions
+        .get_mut(&request.id)
         .filter(|slot| slot.stop == stop && slot.active())
         .ok_or(OFFLINE)?;
     let credential_id = if let Some((id, encrypted)) = sealed {
@@ -312,7 +335,7 @@ pub(crate) fn ssh_status(
 #[tauri::command]
 pub(crate) fn ssh_disconnect(window: WebviewWindow, ssh: State<'_, Ssh>, id: Uuid) -> Outcome<()> {
     main_window(&window)?;
-    ssh.disconnect(Some(id));
+    ssh.disconnect(id);
     Ok(())
 }
 
@@ -326,14 +349,8 @@ pub(crate) async fn ssh_forget(
     main_window(&window)?;
     let (_, label) = endpoint(&host, port)?;
     let _trust = ssh.trust.try_lock().map_err(|_| BUSY)?;
-    if ssh
-        .current
-        .lock()
-        .map_err(|_| BUSY)?
-        .as_ref()
-        .is_some_and(Slot::active)
-    {
-        return Err("请先断开 SSH，再移除主机指纹".into());
+    if ssh.uses_endpoint(&label)? {
+        return Err("请先断开该主机的 SSH 连接，再移除主机指纹".into());
     }
     let directory = window
         .path()

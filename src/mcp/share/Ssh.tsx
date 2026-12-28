@@ -1,6 +1,6 @@
 import { ArrowUpRight, Server } from 'lucide-react'
 import { endpoint } from '../../ssh/model'
-import type { SshTarget } from '../../ssh/target'
+import { preferTarget, useSshTarget, type SshTarget } from '../../ssh/target'
 import { navigate } from '../../store'
 import { publicText, type SshGrant } from './model'
 
@@ -12,19 +12,23 @@ const permissions = [
 
 function Address({ target, token }: { target: SshTarget; token?: string }) {
   const label = publicText(`${target.user}@${endpoint(target)}`, token)
-  return <button type="button" className="share-address" title={`返回 SSH · ${label}`} onClick={() => navigate('ssh')}>
+  return <button type="button" className="share-address" title={`返回 SSH · ${label}`} onClick={() => {
+    useSshTarget.setState({ requested: target.session })
+    navigate('ssh')
+  }}>
     <bdi className="truncate mono">{label}</bdi><ArrowUpRight />
   </button>
 }
 
 type OptionsProps = {
   target: SshTarget
+  targets?: SshTarget[]
   grant?: SshGrant
   busy: boolean
   change: (next: SshGrant) => void
 }
 
-export function SshOptions({ target, grant, busy, change }: OptionsProps) {
+export function SshOptions({ target, targets, grant, busy, change }: OptionsProps) {
   const selected = grant ?? { session: target.session, java: false, paths: false, docker: false }
   const toggle = (key: keyof Omit<SshGrant, 'session'>, checked: boolean) => {
     const next = { ...selected, [key]: checked }
@@ -33,6 +37,17 @@ export function SshOptions({ target, grant, busy, change }: OptionsProps) {
   }
   return <section className="share-ssh" data-testid="share-ssh" aria-label="SSH 只读授权">
     <h3 className="row mh-wrap"><Server />SSH <Address target={target} /><small>只读 · 断开即停止共享</small></h3>
+    {targets && targets.length > 1 && <label className="row share-ssh-picker">授权服务器
+      <select value={targets.indexOf(target)} disabled={busy} data-testid="share-ssh-target"
+        onChange={event => {
+          const next = targets[Number(event.target.value)]
+          if (!next) return
+          change({ session: next.session, java: false, paths: false, docker: false })
+          preferTarget(next.session)
+        }}>
+        {targets.map((item, index) => <option key={item.session} value={index}>{item.user}@{endpoint(item)}</option>)}
+      </select>
+    </label>}
     <div className="share-ssh-options">
       {permissions.map(({ key, label, detail }) =>
         <label className="share-option" key={key}>

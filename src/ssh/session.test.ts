@@ -32,7 +32,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
-  useSshTarget.setState({ target: null })
+  useSshTarget.setState({ target: null, targets: [], requested: null })
 })
 
 describe('SSH 会话', () => {

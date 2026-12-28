@@ -18,21 +18,20 @@
 .ssh-state::before { content:""; width:6px; height:6px; background:currentColor; border-radius:50% }
 .ssh-header .outline,.ssh-profiles .outline,.ssh-export { height:32px; font-size:12px }
 .ssh-header .ssh-share { color:var(--accent) }
+.ssh-switcher { gap:8px; min-height:38px; flex-wrap:wrap }
+.ssh-switcher label { gap:8px; color:var(--muted); min-width:min(100%,185px) }
+.ssh-switcher label svg { flex:none }
+.ssh-switcher select { color:var(--text); width:0; height:34px; text-overflow:ellipsis }
+.ssh-switcher .outline { height:34px; font-size:12px }
+.ssh-count { font-size:12px; white-space:nowrap }
 .ssh-login { padding:clamp(16px,2.5cqi,24px); border:1px solid var(--border); border-radius:9px; background:var(--panel); gap:16px }
 .ssh-login .ssh-profiles { padding-bottom:16px; border-bottom:1px solid var(--border) }
 .ssh-profiles { gap:4px }
 .ssh-server-field { gap:0; background:var(--bg); border:1px solid var(--border); border-radius:6px; padding-left:10px; margin-right:3px }
 .ssh-server-field:focus-within { border-color:var(--accent) }
-.ssh-server-field input:not([type=checkbox]),.ssh-picker select { font-size:12.5px; height:32px; background:transparent; border:0; padding:4px 9px }
-.ssh-picker { position:relative; width:33px; flex:none }
-.ssh-picker select { appearance:none; width:100%; color:transparent; border-left:1px solid var(--border); border-radius:0 5px 5px 0 }
-.ssh-picker select:enabled:hover { background:var(--hover) }
-.ssh-picker option { color:var(--text); background:var(--raised) }
-.ssh-picker svg { position:absolute; top:9px; right:9px; pointer-events:none; color:var(--muted) }
-.ssh-saved .ssh-picker { flex:1; min-width:0 }
-.ssh-saved select { border:0; color:var(--text); padding-right:28px; text-overflow:ellipsis }
+.ssh-server-field input:not([type=checkbox]) { font-size:12.5px; height:32px; background:transparent; border:0; padding:4px 9px }
 .ssh-method { white-space:nowrap; gap:5px; margin-left:6px }
-.ssh-profiles .ssh-remove:hover:enabled { color:var(--danger) }
+.ssh-switcher .ssh-remove:hover:enabled { color:var(--danger) }
 .ssh-save { margin-left:4px; min-width:90px }
 .ssh-save:disabled { color:var(--muted); opacity:.8 }
 .ssh-setup { gap:16px }
@@ -129,7 +128,6 @@
 
 @container ssh (max-width:960px) {
   .ssh-method { display:none }
-  .ssh-identity .ssh-saved { flex-basis:clamp(210px,30cqi,280px) }
 }
 @container ssh (max-width:740px) {
   .ssh-wrap,.ssh-identity { gap:10px }
@@ -138,7 +136,7 @@
   .ssh-action span,.ssh-identity time span,.ssh-export span { display:none }
   .ssh-action,.ssh-export { width:32px }
   .ssh-host { padding-left:8px; font-size:12px }
-  .ssh-identity .ssh-profiles:not(.ssh-saved) { flex-basis:52% }
+  .ssh-identity .ssh-profiles { flex-basis:52% }
   .ssh-identity .ssh-save { padding-inline:5px; min-width:0 }
   .ssh-tabs { gap:1px }
   .ssh-tabs button { padding-inline:7px }
@@ -163,7 +161,7 @@
   .ssh-security,.ssh-stored .row { flex-wrap:wrap }
   .ssh-stored { grid-column:1 / -1 }
   .ssh-header,.ssh-tools,.ssh-identity { flex-wrap:wrap }
-  .ssh-identity .ssh-profiles,.ssh-identity .ssh-profiles:not(.ssh-saved),.ssh-search-tools { flex:1 0 100% }
+  .ssh-identity .ssh-profiles,.ssh-search-tools { flex:1 0 100% }
   .ssh-caption { display:none }
   .ssh-address { grid-template-columns:minmax(0,1fr) 80px }
   .ssh-address label:last-child { grid-column:1 / -1 }

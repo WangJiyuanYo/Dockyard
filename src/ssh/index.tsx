@@ -2,7 +2,7 @@ import { memo, useState } from 'react'
 import { CircleStop, Clock3, Fingerprint, RefreshCw, Share2, TriangleAlert, Unplug } from 'lucide-react'
 import type { Project } from '../model'
 import { openMcp } from '../store'
-import ConnectForm, { Profiles } from './ConnectForm'
+import ConnectForm, { Profiles, ServerPicker } from './ConnectForm'
 import InventoryPanel from './InventoryPanel'
 import { endpoint } from './model'
 import { CopyButton } from './Rows'
@@ -34,7 +34,7 @@ function Header({ ssh, project }: { ssh: Ssh; project?: Project }) {
       {statusError ? '状态未知' : phases[phase]}
     </span>
     {online && inventory && <button className="outline ssh-share" data-testid="ssh-share" disabled={ssh.locked}
-      title="前往 MCP 共享设置" onClick={() => openMcp('dockyard:share')}><Share2 size={14} />MCP 共享</button>}
+      title="前往 MCP 共享设置" onClick={() => { ssh.prefer(); openMcp('dockyard:share') }}><Share2 size={14} />MCP 共享</button>}
     {online && <button className="outline ssh-action" data-testid="ssh-refresh" disabled={ssh.locked || cancel}
       title={refresh} aria-label={refresh} onClick={() => void ssh.refresh()}><RefreshCw size={14} /><span>{refresh}</span></button>}
     {cancel ? <button className="outline" data-testid="ssh-cancel" onClick={() => void ssh.disconnect()}>
@@ -81,10 +81,11 @@ export function Panel({ project, active, ssh }: Props & { ssh: Ssh }) {
   return <section className="dy-ssh" data-testid="ssh-page" aria-label="SSH 工作区" hidden={!active}>
     <div className={`ssh-wrap stack ${online ? 'ssh-online' : ''}`}>
       <Header ssh={ssh} project={project} />
+      <ServerPicker ssh={ssh} />
       {online ? <>
-        <Identity ssh={ssh} />
+        <Identity key={ssh.draft.id} ssh={ssh} />
         <Messages ssh={ssh} />
-        {inventory ? <InventoryPanel active={active} data={inventory} checkedAt={ssh.session.checkedAt} /> : phase === 'checking' &&
+        {inventory ? <InventoryPanel key={ssh.draft.id} active={active} data={inventory} checkedAt={ssh.session.checkedAt} /> : phase === 'checking' &&
           <p className="ssh-empty muted" role="status">正在检查 Java 进程和 Docker 容器…</p>}
       </> : active && <div className="ssh-login stack">
         <Profiles ssh={ssh} />

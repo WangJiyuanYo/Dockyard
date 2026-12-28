@@ -22,6 +22,7 @@ const errors = []
 const metrics = { firstPaintMs: [] }
 const dialogs = Boolean(process.env.DOCKYARD_DIALOGS) || process.argv.includes('--dialogs')
 const ssh = process.argv.includes('--ssh')
+const sshMulti = process.argv.includes('--multi')
 const connectionsOnly = process.argv.includes('--connections') || ssh
 const versions = process.argv.includes('--versions')
 const operations = process.argv.includes('--operations')
@@ -33,7 +34,8 @@ assert(!http || process.argv.length === 3, 'HTTP 与工具箱专项需要独立�
 const sensitive = agents || http || privacy
 assert(!agents || (process.argv.includes('--dialogs') && process.argv.slice(2).every(flag => ['--agents', '--dialogs'].includes(flag))),
   'UI30 需要单独运行 --dialogs --agents')
-assert(!ssh || (dialogs && !versions && !operations), 'UI26–UI29 需要单独运行 --ssh --dialogs')
+assert(!ssh || (dialogs && !versions && !operations), 'SSH UI 测试需要单独运行 --ssh --dialogs')
+assert(!sshMulti || (ssh && !process.argv.includes('--credentials')), '--multi 需要和 --ssh 一起使用')
 assert(!operations || dialogs, 'UI25 需要 --dialogs 才能核对并确认 QA 连接')
 assert(!versions || dialogs, 'UI24 需要 --dialogs 才能核对并确认 QA 连接')
 const results = []
@@ -145,9 +147,14 @@ if (!sensitive) await run(async (page, pid) => {
   await resetProjects(page, async () => {
     await screenshot(page, 'welcome')
     if (!connectionsOnly) await verifyPortKill(page, { pid, step, screenshot, cancel, ipc })
+    if (ssh && !process.argv.includes('--credentials')) {
+      const { verifySshMulti } = await import('./ssh-multi.mjs')
+      await step('UI37 独立 SSH 多连接、清单切换、选择性断开与 MCP 授权隔离', () =>
+        verifySshMulti(page, { pid, screenshot }))
+    }
   })
   if (ssh) {
-    if (process.argv.includes('--credentials')) return
+    if (sshMulti || process.argv.includes('--credentials')) return
     const { verifySsh } = await import('./ssh-desktop.mjs')
     await step('UI26 SSH 双认证、指纹拒绝、Java 与 Docker 清单、刷新及取消', () =>
       verifySsh(page, { pid, screenshot, ipc }))
@@ -249,7 +256,7 @@ try {
       assert.equal(errors.length, 0)
     })
   }
-  if (ssh) {
+  if (ssh && !sshMulti) {
     const { verifySshCredentials } = await import('./ssh-credentials.mjs')
     await step('UI29 SSH 凭据加密保存、跨进程复用、替换与忘记', () => verifySshCredentials({ run, ipc, screenshot }))
   }

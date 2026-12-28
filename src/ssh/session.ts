@@ -1,10 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
 import { createStore } from 'zustand'
 import { errorMessage, type CredentialAccess, type Inventory, type InventorySnapshot, type Server, type SshStatus } from './model'
-import { clearTarget, useSshTarget, type SshTarget } from './target'
+import { clearTarget, registerTarget, type SshTarget } from './target'
 
+export type Phase = 'idle' | 'connecting' | 'checking' | 'connected' | 'closing'
 type Session = {
-  phase: 'idle' | 'connecting' | 'checking' | 'connected' | 'closing'
+  phase: Phase
   fingerprint: string
   inventory?: Inventory
   checkedAt?: number
@@ -50,7 +51,7 @@ export function createSession() {
       return
     }
     set({ phase: 'connected', inventory: data, checkedAt: collectedAt, error: '', statusError: '' })
-    if (!inventory && current === target) useSshTarget.setState({ target: { ...target } })
+    if (!inventory && current === target) registerTarget({ ...target })
   }
 
   async function status() {
@@ -122,5 +123,5 @@ export function createSession() {
     return refresh()
   }
 
-  return { store, connect, disconnect, refresh, status }
+  return { store, connect, disconnect, refresh, status, target: () => current?.session }
 }

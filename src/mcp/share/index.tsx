@@ -58,6 +58,8 @@ function Setup(props: ShareProps) {
   const [query, setQuery] = useState('')
   const change = (patch: Partial<Draft>) => setDraft(previous => ({ ...previous, ...patch }))
   useEffect(() => setDraft(previous => retainVerified(previous, kube)), [kube])
+  useEffect(() => setDraft(previous => previous.ssh && previous.ssh.session !== ssh?.session
+    ? { ...previous, ssh: undefined } : previous), [ssh?.session])
   const { workspace, grants, selected, tools, count, invalidPort, error, options } = prepareShare(draft, props)
   const atLimit = tools.length >= maxUpstreamTools
   const visible = searchChoices(choices, query)
@@ -91,7 +93,7 @@ function Setup(props: ShareProps) {
       </button>
     </header>
     <ShareError message={error || publicText(props.error)} />
-    {ssh && <SshOptions target={ssh} grant={selected} busy={busy} change={ssh => change({ ssh })} />}
+    {ssh && <SshOptions target={ssh} targets={props.sshTargets} grant={selected} busy={busy} change={ssh => change({ ssh })} />}
     <KubeOptions targets={kube} selected={draft.kube} grants={grants} busy={busy} change={kube => change({ kube })} />
     <div className="share-columns">
       <section>
@@ -209,7 +211,7 @@ export default function Share(props: ShareProps) {
   return <section className="mh-share" data-testid="share-page" aria-label="对外共享" aria-busy={busy}>
     <div className="share-content">
       {published ? <Running published={published} kube={props.kube} ssh={props.ssh} busy={busy} error={error} stop={stop} />
-        : <Setup key={JSON.stringify([project, env, props.ssh?.session])} {...props} />}
+        : <Setup key={JSON.stringify([project, env, !!props.ssh])} {...props} />}
       <div className="share-notice row"><ShieldCheck />
         <small>令牌仅限本次共享。切换项目或环境、停止共享或退出后失效。请勿明文保存。</small>
       </div>

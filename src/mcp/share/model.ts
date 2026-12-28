@@ -73,6 +73,7 @@ export type ShareProps = {
   env: string
   kube: KubeTarget[]
   ssh?: SshTarget | null
+  sshTargets?: SshTarget[]
   choices: Choice[]
   published: (Published & Pick<Options, 'kube' | 'ssh'>) | null
   busy: boolean

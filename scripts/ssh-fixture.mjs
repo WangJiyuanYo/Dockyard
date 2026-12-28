@@ -27,7 +27,7 @@ function hostKey() {
   return { key: key.private, fingerprint: `SHA256:${hash}` }
 }
 
-export async function withSshFixture(run) {
+export async function withSshFixture(run, javaName = 'orders-api.jar') {
   const marker = randomUUID()
   const directory = join(tmpdir(), `dockyard-qa-ssh-${marker}`)
   const keyPath = join(directory, 'id_test')
@@ -85,7 +85,7 @@ export async function withSshFixture(run) {
       stream.stderr.write(`ignored diagnostics ${marker}`)
       const data = state.mode === 'partial' ? inventory.slice(0, -4)
         : state.mode === 'warning' ? `DOCKYARD_INVENTORY_V1\nW\tdocker_permission\nEND\n`
-          : inventory.replace('3648', String(3647 + state.reads))
+          : inventory.replaceAll('orders-api.jar', javaName).replace('3648', String(3647 + state.reads))
       stream.write(data)
       stream.exit(0)
       stream.end()

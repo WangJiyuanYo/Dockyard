@@ -21,7 +21,10 @@ const stored = () => get().data.projects[0].ssh
 function setup(scope?: Project) {
   const workspace = createWorkspace(scope)
   workspace.activate(true)
-  return { ...workspace.actions, state: workspace.store.getState, session: workspace.session, activate: workspace.activate, dispose: workspace.dispose }
+  return {
+    ...workspace.actions, state: workspace.store.getState, get session() { return workspace.session },
+    activate: workspace.activate, dispose: workspace.dispose,
+  }
 }
 
 beforeEach(() => {
@@ -38,7 +41,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
-  useSshTarget.setState({ target: null })
+  useSshTarget.setState({ target: null, targets: [], requested: null })
 })
 
 describe('服务器配置范围', () => {
@@ -125,8 +128,8 @@ describe('服务器配置范围', () => {
       expect(JSON.stringify(ssh.state())).not.toContain(value)
     }
     ssh.select(first.id)
-    expect(invoke).toHaveBeenLastCalledWith('ssh_disconnect', { id: request.id })
-    expect(useSshTarget.getState().target).toBeNull()
+    expect(invoke.mock.calls.some(([name]) => name === 'ssh_disconnect')).toBe(false)
+    expect(useSshTarget.getState().target?.session).toBe(request.id)
     expect(ssh.session.store.getState().inventory).toBeUndefined()
     expect(ssh.state().draft.keyPath).toBe('')
     expect(stored()?.Local?.selected).toBe(first.id)
@@ -138,13 +141,14 @@ describe('服务器配置范围', () => {
     await ssh.remove()
     expect(stored()?.Local?.servers).toHaveLength(3)
     await ssh.remove()
+    expect(invoke).toHaveBeenLastCalledWith('ssh_disconnect', { id: request.id })
     expect(stored()?.Local).toEqual({ selected: second.id, servers: [first, second] })
     expect(stored()?.Dev).toEqual(project.ssh?.Dev)
     expect(get().data.projects[1]).toBe(other)
     expect(setup(get().data.projects[0]).state().draft).toEqual(draftFor(second))
   })
 
-  it('无项目配置只在当前工作区保留，空口令可连接，切换回密码移除私钥路径', async () => {
+  it('独立配置保存后可恢复，空口令可连接，切换回密码移除私钥路径', async () => {
     const ssh = setup()
     ssh.edit('host', 'localhost')
     ssh.edit('user', 'tester')
@@ -152,6 +156,7 @@ describe('服务器配置范围', () => {
     ssh.edit('keyPath', second.keyPath)
     ssh.save()
     expect(ssh.state().draft.name).toBe('tester@localhost:22')
+    expect(setup().state().draft).toEqual(ssh.state().draft)
     await ssh.connect('')
     expect(invoke.mock.calls[0][1].request).toMatchObject({ auth: 'key', keyPath: second.keyPath, secret: '' })
     ssh.activate(false)
@@ -257,7 +262,7 @@ describe('记住 SSH 凭据', () => {
     expect(ssh.state().error).toContain('密码')
   })
 
-  it('独立连接只保留明确勾选并成功登录的服务器，不混入项目', async () => {
+  it('独立配置保留明确保存和记住凭据的服务器，临时连接不写入配置', async () => {
     const ssh = setup()
     ssh.edit('host', 'one.test')
     ssh.edit('user', 'operator')
@@ -268,14 +273,71 @@ describe('记住 SSH 凭据', () => {
     ssh.rememberCredential(true)
     invoke.mockResolvedValueOnce({ fingerprint: 'trusted', credentialId: reference })
     await ssh.connect(crypto.randomUUID())
-    expect(get().data.standaloneSsh?.servers).toHaveLength(1)
+    expect(get().data.standaloneSsh?.servers).toHaveLength(2)
     expect(setup().state().draft.host).toBe('two.test')
+    ssh.select('')
+    ssh.edit('host', 'three.test')
+    ssh.edit('user', 'operator')
+    await ssh.connect(crypto.randomUUID())
+    expect(ssh.state().temporary.map(item => item.host)).toEqual(['three.test'])
+    expect(get().data.standaloneSsh?.servers).toHaveLength(2)
     expect(stored()).toBe(project.ssh)
     await ssh.dispose()
   })
 })
 
 describe('连接生命周期', () => {
+  it('保留两台服务器的独立清单和状态，断开一台不会影响另一台', async () => {
+    const ssh = setup(project)
+    const firstInventory = { java: [], docker: [], dockerVersion: 'first', warnings: [] }
+    const secondInventory = { ...firstInventory, dockerVersion: 'second' }
+    invoke.mockResolvedValueOnce({ fingerprint: 'one' }).mockResolvedValueOnce({ data: firstInventory, collectedAt: 1000 })
+    await ssh.connect(crypto.randomUUID())
+    const firstSession = ssh.session
+    const firstId = firstSession.target()
+    ssh.select(second.id)
+    invoke.mockResolvedValueOnce({ fingerprint: 'two' }).mockResolvedValueOnce({ data: secondInventory, collectedAt: 2000 })
+    await ssh.connect('')
+    const secondSession = ssh.session
+    const secondId = secondSession.target()
+    expect(ssh.state().phases).toEqual({ first: 'connected', second: 'connected' })
+    expect(useSshTarget.getState().targets.map(item => item.session)).toEqual([firstId, secondId])
+    expect(secondSession.store.getState().inventory).toEqual(secondInventory)
+    ssh.select(first.id)
+    expect(ssh.session).toBe(firstSession)
+    expect(firstSession.store.getState().inventory).toEqual(firstInventory)
+    await firstSession.disconnect()
+    expect(invoke).toHaveBeenLastCalledWith('ssh_disconnect', { id: firstId })
+    expect(useSshTarget.getState().targets.map(item => item.session)).toEqual([secondId])
+    expect(secondSession.store.getState().inventory).toEqual(secondInventory)
+    await ssh.dispose()
+    expect(useSshTarget.getState().targets).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('后台完成连接并加密保存时不切走当前服务器', async () => {
+    const ssh = setup(project)
+    const reference = crypto.randomUUID()
+    let finish!: (value: { fingerprint: string; credentialId: string }) => void
+    let confirm!: (value: boolean) => void
+    invoke.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    confirmAction.mockReturnValueOnce(new Promise(resolve => { confirm = resolve }))
+    ssh.rememberCredential(true)
+    const connecting = ssh.connect(crypto.randomUUID())
+    ssh.select(second.id)
+    const removing = ssh.remove()
+    finish({ fingerprint: 'one', credentialId: reference })
+    await connecting
+    expect(ssh.state().draft).toEqual(draftFor(second))
+    expect(stored()?.Local).toEqual({ selected: second.id, servers: [{ ...first, credentialId: reference }, second] })
+    expect(ssh.state().phases.first).toBe('connected')
+    confirm(true)
+    await removing
+    expect(stored()?.Local?.servers).toEqual([{ ...first, credentialId: reference }])
+    expect(ssh.session.store.getState().phase).toBe('connected')
+    await ssh.dispose()
+  })
+
   it('跳到共享页保留会话，后台只查状态，返回后复用原清单', async () => {
     const ssh = setup(project)
     await ssh.connect(crypto.randomUUID())
