@@ -82,6 +82,10 @@ impl Gateway {
             }
             Source::Kubernetes(route) => route.execute(self.app.as_ref(), &args).await,
             Source::Ssh(route) => route.execute(args).await.map(CallToolResult::structured),
+            Source::Http(route) => route
+                .execute(self.app.as_ref(), &args)
+                .await
+                .map(CallToolResult::structured),
             Source::Upstream { session, name } => {
                 let app = self.app.as_ref().ok_or("工作台不可用")?;
                 let hub = app.state::<Hub>();
@@ -175,7 +179,8 @@ impl ServerHandler for Gateway {
         let args = request.arguments.unwrap_or_default();
         let (target, namespace) = match &entry.source {
             Source::Kubernetes(route) => route.audit(&args),
-            Source::Ssh(route) => (route.audit(), None),
+            Source::Ssh(route) => (route.audit(&args), None),
+            Source::Http(route) => (route.audit(&args), None),
             _ => (None, None),
         };
         let result = tokio::select! {

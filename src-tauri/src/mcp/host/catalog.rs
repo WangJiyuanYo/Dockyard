@@ -1,5 +1,5 @@
 use super::super::{printable, Session, MAX_PAGES, MAX_RESPONSE};
-use super::{kubernetes, ssh, Hub, Outcome};
+use super::{kubernetes, requests, ssh, Hub, Outcome};
 use crate::kube::Kube;
 use crate::ssh::Ssh;
 use rmcp::model::{Tool, ToolAnnotations};
@@ -47,6 +47,10 @@ pub(crate) struct Options {
     #[serde(default)]
     kube: Vec<kubernetes::Grant>,
     ssh: Option<ssh::Grant>,
+    #[serde(default)]
+    ssh_servers: Vec<ssh::Grant>,
+    #[serde(default)]
+    http: Vec<requests::Grant>,
     tools: Vec<Choice>,
 }
 
@@ -57,6 +61,7 @@ pub(super) enum Source {
     Port,
     Kubernetes(kubernetes::Route),
     Ssh(ssh::Route),
+    Http(requests::Route),
     Upstream { session: Arc<Session>, name: String },
 }
 
@@ -78,7 +83,7 @@ impl Entry {
     pub(super) fn linkable(&self) -> bool {
         matches!(
             self.source,
-            Source::Kubernetes(_) | Source::Ssh(_) | Source::Upstream { .. }
+            Source::Kubernetes(_) | Source::Ssh(_) | Source::Http(_) | Source::Upstream { .. }
         )
     }
 
@@ -106,6 +111,9 @@ pub(super) fn linked_details(entries: &[Entry]) -> Outcome<Vec<String>> {
         }
         if let Source::Ssh(route) = &entry.source {
             details.extend(route.description()?);
+        }
+        if let Source::Http(route) = &entry.source {
+            details.extend(route.description());
         }
         if let Source::Upstream { session, name } = &entry.source {
             details.push(format!("逐次确认  {name} · {}", session.destination));
@@ -196,9 +204,14 @@ pub(super) async fn prepare(
         entries.push(Entry::port());
     }
     entries.extend(kubernetes::entries(kube, &options.kube)?);
-    if let Some(grant) = options.ssh {
-        entries.extend(ssh::entries(ssh, grant)?);
-    }
+    let ssh_grants: Vec<_> = options
+        .ssh
+        .iter()
+        .chain(&options.ssh_servers)
+        .copied()
+        .collect();
+    entries.extend(ssh::entries(ssh, &ssh_grants)?);
+    entries.extend(requests::entries(&options.http)?);
     if options.tools.len() > 24 {
         return Err("每次最多共享 24 个上游工具".into());
     }

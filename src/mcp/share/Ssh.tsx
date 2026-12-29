@@ -24,11 +24,12 @@ type OptionsProps = {
   target: SshTarget
   targets?: SshTarget[]
   grant?: SshGrant
+  granted?: SshGrant[]
   busy: boolean
   change: (next: SshGrant) => void
 }
 
-export function SshOptions({ target, targets, grant, busy, change }: OptionsProps) {
+export function SshOptions({ target, targets, grant, granted = [], busy, change }: OptionsProps) {
   const selected = grant ?? { session: target.session, java: false, paths: false, docker: false }
   const toggle = (key: keyof Omit<SshGrant, 'session'>, checked: boolean) => {
     const next = { ...selected, [key]: checked }
@@ -42,11 +43,12 @@ export function SshOptions({ target, targets, grant, busy, change }: OptionsProp
         onChange={event => {
           const next = targets[Number(event.target.value)]
           if (!next) return
-          change({ session: next.session, java: false, paths: false, docker: false })
           preferTarget(next.session)
         }}>
-        {targets.map((item, index) => <option key={item.session} value={index}>{item.user}@{endpoint(item)}</option>)}
+        {targets.map((item, index) => <option key={item.session} value={index}>{item.user}@{endpoint(item)}
+          {granted.some(grant => grant.session === item.session) ? ' · 已选' : ''}</option>)}
       </select>
+      <small>已选 {granted.length} 台，可分别勾选权限</small>
     </label>}
     <div className="share-ssh-options">
       {permissions.map(({ key, label, detail }) =>
@@ -59,10 +61,10 @@ export function SshOptions({ target, targets, grant, busy, change }: OptionsProp
   </section>
 }
 
-export function SshSummary({ target, grant, token }: { target?: SshTarget | null; grant?: SshGrant; token: string }) {
+export function SshSummary({ target, grant, token, index }: { target?: SshTarget | null; grant?: SshGrant; token: string; index: number }) {
   if (!grant || target?.session !== grant.session) return null
   return <section className="share-ssh-summary" data-testid="share-ssh-summary">
-    <h3 className="row mh-wrap"><Server />SSH <code>s1</code><Address target={target} token={token} /></h3>
+    <h3 className="row mh-wrap"><Server />SSH <code>s{index + 1}</code><Address target={target} token={token} /></h3>
     <p className="muted">{permissions.filter(({ key }) => grant[key]).map(item => item.label).join('、')} · 允许只读刷新</p>
   </section>
 }

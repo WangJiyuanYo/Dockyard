@@ -110,6 +110,16 @@ impl Directory {
         })
     }
 
+    pub(super) fn current_scope(&self, id: Uuid, environment: &str) -> bool {
+        self.0.read().ok().is_some_and(|index| {
+            index.current == Some(id)
+                && index
+                    .items
+                    .get(&id)
+                    .is_some_and(|item| item.env == environment)
+        })
+    }
+
     pub(super) fn describe(&self, grant: &Grant) -> Outcome<String> {
         let project = self.get(std::slice::from_ref(grant), Some(grant.id))?;
         if !printable(&project.path) || project.path.is_empty() {

@@ -9,9 +9,9 @@ import { listen } from '../examples/mcp/server.mjs'
 const button = (root, name) => root.getByRole('button', { name, exact: true })
 const field = (page, name) => page.getByTestId(`share-${name}`)
 
-async function confirm(pid, action, trigger, port = 0, marker = randomUUID()) {
+export async function confirm(pid, action, trigger, port = 0, marker = randomUUID(), secondPort = 0) {
   const script = fileURLToPath(new URL('./confirm-share-fixture.ps1', import.meta.url))
-  const args = ['-NoProfile', '-NonInteractive', '-File', script, String(pid), action, String(port), marker]
+  const args = ['-NoProfile', '-NonInteractive', '-File', script, String(pid), action, String(port), marker, String(secondPort)]
   const answer = promisify(execFile)('pwsh.exe', args, { windowsHide: true, timeout: 18000 })
   try {
     const [result] = await Promise.all([trigger(), answer])
@@ -29,8 +29,8 @@ export async function setup(page, workspace, ports, kube) {
   if (kube) await field(page, 'kube').check()
 }
 
-export async function start(page, pid, action, port, marker) {
-  await confirm(pid, action, () => field(page, 'start').click(), port, marker)
+export async function start(page, pid, action, port, marker, secondPort) {
+  await confirm(pid, action, () => field(page, 'start').click(), port, marker, secondPort)
   const url = await field(page, 'url').innerText()
   assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/mcp$/)
   await page.evaluate(() => {

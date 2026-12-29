@@ -1,6 +1,6 @@
 {
   "name": "dockyard",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -17,6 +17,7 @@
     "test:ssh": "node scripts/desktop.mjs --dialogs --ssh",
     "test:agents": "node scripts/desktop.mjs --dialogs --agents",
     "test:http": "node scripts/desktop.mjs --http",
+    "test:mcp-http": "node scripts/desktop.mjs --dialogs --mcp-http",
     "test:privacy": "node scripts/desktop.mjs --privacy",
     "build:qa": "npm run build && tauri build --no-bundle --ci --config scripts/qa.conf.json && node -e \"const fs=require('node:fs');fs.mkdirSync('qa-output',{recursive:true});fs.copyFileSync('src-tauri/target/release/dockyard.exe','qa-output/dockyard-qa.exe')\"",
     "tauri": "tauri"

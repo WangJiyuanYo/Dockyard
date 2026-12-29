@@ -3,20 +3,45 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useKubeSession } from '../kube/session'
 import { useSshTarget } from '../ssh/target'
 import { notify } from '../bridge'
-import { set } from '../store'
+import { current, set, useStore } from '../store'
+import { prepareRequest } from '../http/model'
+import type { Project } from '../model'
 import { describeError } from './config'
 import type { McpContext, Server } from './model'
 import type { useConnections } from './connections'
 import { coversKube, workspaceSummary, type Options, type Published, type ShareProps } from './share/model'
 
 type Connections = ReturnType<typeof useConnections>['connections']
-type Grant = { scope: string; options: Options; name: string }
+type Grant = { scope: string; options: Options; name: string; http: ReturnType<typeof prepareHttp> }
 const revoke = (scope: string) => invoke<void>('share_stop', { scope })
+
+export function prepareHttp(project: Project | undefined, selected: Options['http'] = []) {
+  return selected.map(({ id, name, method, includeBody }) => {
+    const template = project?.requests?.find(item => item.id === id)
+    if (!template || template.name !== name || template.method !== method) {
+      throw new Error('已选 HTTP 请求发生变化，请重新选择。')
+    }
+    const request = prepareRequest(template, project, id)
+    return { name, method, includeBody, request: { ...request, timeoutMs: Math.min(request.timeoutMs, 30_000) } }
+  })
+}
+
+function retainsHttp(project: Project | undefined, grant: Grant) {
+  if (!grant.http.length) return true
+  try {
+    return JSON.stringify(prepareHttp(project, grant.options.http)) === JSON.stringify(grant.http)
+  } catch {
+    return false
+  }
+}
 
 export function useSharing(context: McpContext, servers: Server[], connections: Connections, visible: boolean): ShareProps {
   const kube = useKubeSession(state => state.targets)
   const ssh = useSshTarget(state => state.target)
   const sshTargets = useSshTarget(state => state.targets)
+  const project = useStore(state => current(state.data))
+  const httpProject = project?.id === context.projectId && project.env === context.env ? project : undefined
+  const httpChoices = useMemo(() => httpProject && (httpProject.requests ?? []).map(({ id, name, method }) => ({ id, name, method })), [httpProject])
   const [published, publish] = useState<ShareProps['published']>(null)
   const [busy, pending] = useState(false)
   const [error, failure] = useState('')
@@ -53,7 +78,14 @@ export function useSharing(context: McpContext, servers: Server[], connections: 
   }, [clear])
   const start = async (options: Options) => {
     if (grant.current) return
-    const current = { scope: crypto.randomUUID(), options, name: context.name }
+    let http: ReturnType<typeof prepareHttp>
+    try {
+      http = prepareHttp(httpProject, options.http)
+    } catch (error) {
+      failure(describeError(error))
+      return
+    }
+    const current = { scope: crypto.randomUUID(), options, name: context.name, http }
     grant.current = current
     pending(true)
     failure('')
@@ -62,13 +94,14 @@ export function useSharing(context: McpContext, servers: Server[], connections: 
         scope: current.scope, options: {
           ...options, workspace: options.workspace ? summary : null,
           tools: options.tools.map(({ session, name }) => ({ session, name })),
+          ...(http.length && { http }),
         },
       })
       if (grant.current !== current) {
         await revoke(current.scope)
         return
       }
-      publish({ ...result, kube: current.options.kube, ssh: current.options.ssh })
+      publish({ ...result, kube: options.kube, ssh: options.ssh, ssh_servers: options.ssh_servers, http: options.http })
       set({ sharing: true })
       pending(false)
     } catch (error) {
@@ -98,12 +131,13 @@ export function useSharing(context: McpContext, servers: Server[], connections: 
     if (!current) return
     const { options } = current
     const changed = !coversKube(kube, options.kube)
-      || (options.ssh && !sshTargets.some(target => target.session === options.ssh?.session))
+      || [options.ssh, ...options.ssh_servers ?? []].some(grant => grant && !sshTargets.some(target => target.session === grant.session))
+      || !retainsHttp(httpProject, current)
     const missing = options.tools.some(tool => !choices.some(item => item.session === tool.session && item.name === tool.name))
     if (changed || missing || (options.workspace && current.name !== context.name)) {
       void stop('共享范围已变化，已停止 MCP 共享')
     }
-  }, [kube, sshTargets, choices, context.name, stop])
+  }, [kube, sshTargets, choices, context.name, httpProject, stop])
   const url = published?.url
   useEffect(() => {
     const current = grant.current
@@ -126,7 +160,8 @@ export function useSharing(context: McpContext, servers: Server[], connections: 
           failure('共享已停止，请重新开启')
           return
         }
-        publish({ ...latest, kube: current.options.kube, ssh: current.options.ssh })
+        const { kube, ssh, ssh_servers, http } = current.options
+        publish({ ...latest, kube, ssh, ssh_servers, http })
       } catch (error) {
         if (!disposed && current === grant.current) failure(describeError(error))
       }
@@ -138,7 +173,7 @@ export function useSharing(context: McpContext, servers: Server[], connections: 
   const shared = published?.ssh
   return {
     project: context.name, env: context.env, kube,
-    ssh: shared ? sshTargets.find(target => target.session === shared.session) : ssh, sshTargets,
+    ssh: shared ? sshTargets.find(target => target.session === shared.session) : ssh, sshTargets, httpChoices,
     choices, published, busy, error, start, stop: () => void stop(),
   }
 }

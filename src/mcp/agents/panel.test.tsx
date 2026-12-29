@@ -25,6 +25,7 @@ const second: Agent = {
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => false }))
 vi.mock('../../bridge', () => ({ copy: vi.fn(), notify: vi.fn() }))
 vi.mock('../../store', () => ({
+  current: () => undefined,
   get: vi.fn(() => ({})), set: vi.fn(),
   useStore: (select: (state: { data: { projects: AgentProject[]; current: string } }) => unknown) =>
     select({ data: { projects, current: 'current' } }),

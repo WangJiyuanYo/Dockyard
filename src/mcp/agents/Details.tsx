@@ -91,7 +91,7 @@ export default function AgentDetails(props: Props) {
       </div>
       <small>{current && `${current.name} · ${current.env} · `}
         {linked ? '已接入，停止共享时自动撤销' : reason || `可临时接入 ${tools.length} 个工具`}</small>
-      {!linked && <small>仅接入本次共享的 SSH、Kubernetes 和上游工具。</small>}
+      {!linked && <small>可接入本次共享的 SSH、Kubernetes、HTTP 和上游工具。</small>}
     </section>
     <section>
       <h3 className="row"><Wrench />工具列表<small>{agent.tools.length}</small></h3>

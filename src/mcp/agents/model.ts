@@ -66,11 +66,11 @@ export function agentCounts(agents: Agent[]) {
 }
 
 export function linkOptions(agent: Agent, current: AgentProject | undefined, sharedTools?: string[]) {
-  const tools = sharedTools?.filter(tool => /^(dockyard_ssh_|dockyard_kube_|upstream_)/.test(tool)) ?? []
+  const tools = sharedTools?.filter(tool => /^(dockyard_ssh_|dockyard_kube_|dockyard_http_|upstream_)/.test(tool)) ?? []
   const reason = !agent.running ? '请先启动此 Agent'
     : !current ? '请先选择当前项目'
     : !agent.projectIds.includes(current.id) ? '请先在编辑中勾选当前项目'
     : !sharedTools ? '请先在「对外共享」开启临时共享'
-    : !tools.length ? '本次共享未授权 SSH、Kubernetes 或上游工具' : ''
+    : !tools.length ? '本次共享未授权 SSH、Kubernetes、HTTP 或上游工具' : ''
   return { tools, reason }
 }

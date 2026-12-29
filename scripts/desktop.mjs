@@ -28,10 +28,13 @@ const versions = process.argv.includes('--versions')
 const operations = process.argv.includes('--operations')
 const agents = process.argv.includes('--agents')
 const http = process.argv.includes('--http')
+const mcpHttp = process.argv.includes('--mcp-http')
 const privacy = process.argv.includes('--privacy')
 assert(!privacy || process.argv.length === 3, '私密空间测试需要独立运行')
 assert(!http || process.argv.length === 3, 'HTTP 与工具箱专项需要独立运行')
-const sensitive = agents || http || privacy
+assert(!mcpHttp || (process.argv.includes('--dialogs') && process.argv.slice(2).every(flag => ['--mcp-http', '--dialogs'].includes(flag))),
+  'UI38 需要单独运行 --dialogs --mcp-http')
+const sensitive = agents || http || privacy || mcpHttp
 assert(!agents || (process.argv.includes('--dialogs') && process.argv.slice(2).every(flag => ['--agents', '--dialogs'].includes(flag))),
   'UI30 需要单独运行 --dialogs --agents')
 assert(!ssh || (dialogs && !versions && !operations), 'SSH UI 测试需要单独运行 --ssh --dialogs')
@@ -46,6 +49,7 @@ async function report(status, error) {
   const data = JSON.stringify({ started, status, dialogs, versions, operations, ssh, agents: agents || undefined, metrics, results, failure }, null, 2)
   if (agents) return writeFile(resolve(output, 'desktop-agents.json'), data)
   if (http) return writeFile(resolve(output, 'desktop-http.json'), data)
+  if (mcpHttp) return writeFile(resolve(output, 'desktop-mcp-http.json'), data)
   if (privacy) return writeFile(resolve(output, 'desktop-privacy.json'), data)
   await writeFile(resolve(output, 'desktop-results.json'), data)
   const suite = ssh ? 'ssh' : operations ? 'operations' : versions ? 'versions' : connectionsOnly ? 'connections' : 'full'
@@ -246,6 +250,11 @@ try {
   if (http) {
     const { verifyHttpProfiles } = await import('./http-desktop.mjs')
     await verifyHttpProfiles({ run, step, ipc, screenshot, resetProjects, phase: name => { agentPhase = name } })
+  }
+  if (mcpHttp) {
+    const { verifyHttpSharing } = await import('./http-desktop.mjs')
+    await step('UI38 MCP 执行已授权 HTTP 请求、写入确认、正文脱敏及环境撤销', () =>
+      run((page, pid) => verifyHttpSharing(page, pid, { resetProjects, screenshot })))
   }
   if (agents) {
     const { verifyAgents } = await import('./agent-desktop.mjs')

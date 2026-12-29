@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { copy } from '../../bridge'
 import { navigate } from '../../store'
+import { HttpOptions, HttpSummary } from './Http'
 import { KubeOptions, KubeSummary } from './Kube'
 import { SshOptions, SshSummary } from './Ssh'
 import {
@@ -58,8 +59,6 @@ function Setup(props: ShareProps) {
   const [query, setQuery] = useState('')
   const change = (patch: Partial<Draft>) => setDraft(previous => ({ ...previous, ...patch }))
   useEffect(() => setDraft(previous => retainVerified(previous, kube)), [kube])
-  useEffect(() => setDraft(previous => previous.ssh && previous.ssh.session !== ssh?.session
-    ? { ...previous, ssh: undefined } : previous), [ssh?.session])
   const { workspace, grants, selected, tools, count, invalidPort, error, options } = prepareShare(draft, props)
   const atLimit = tools.length >= maxUpstreamTools
   const visible = searchChoices(choices, query)
@@ -93,8 +92,10 @@ function Setup(props: ShareProps) {
       </button>
     </header>
     <ShareError message={error || publicText(props.error)} />
-    {ssh && <SshOptions target={ssh} targets={props.sshTargets} grant={selected} busy={busy} change={ssh => change({ ssh })} />}
+    {ssh && <SshOptions target={ssh} targets={props.sshTargets} grant={draft.ssh.get(ssh.session)} granted={selected}
+      busy={busy} change={grant => change({ ssh: new Map(draft.ssh).set(grant.session, grant) })} />}
     <KubeOptions targets={kube} selected={draft.kube} grants={grants} busy={busy} change={kube => change({ kube })} />
+    {props.httpChoices && <HttpOptions choices={props.httpChoices} selected={draft.http} busy={busy} change={http => change({ http })} />}
     <div className="share-columns">
       <section>
         <h3 className="row"><Boxes />本机信息<small>只读</small></h3>
@@ -142,9 +143,9 @@ function Setup(props: ShareProps) {
   </>
 }
 
-type RunningProps = Pick<ShareProps, 'kube' | 'ssh' | 'busy' | 'error' | 'stop'> & { published: NonNullable<ShareProps['published']> }
+type RunningProps = Pick<ShareProps, 'kube' | 'ssh' | 'sshTargets' | 'busy' | 'error' | 'stop'> & { published: NonNullable<ShareProps['published']> }
 
-function Running({ published, kube, ssh, busy, error, stop }: RunningProps) {
+function Running({ published, kube, ssh, sshTargets, busy, error, stop }: RunningProps) {
   const { token, calls } = published
   const tools = [...new Set(published.tools)]
   const url = publicText(published.url, token)
@@ -164,7 +165,9 @@ function Running({ published, kube, ssh, busy, error, stop }: RunningProps) {
     <ShareError message={publicText(error, token)} />
     <div className="share-columns">
       <section>
-        <SshSummary target={ssh} grant={published.ssh} token={token} />
+        {published.ssh && [published.ssh, ...published.ssh_servers ?? []].map((grant, index) =>
+          <SshSummary key={grant.session} target={sshTargets?.find(target => target.session === grant.session) ?? ssh}
+            grant={grant} token={token} index={index} />)}
         <div className="share-client row mh-wrap">
           <h3 className="row"><Braces />客户端配置</h3>
           <button type="button" className="primary" data-testid="share-copy-config" disabled={busy}
@@ -178,6 +181,7 @@ function Running({ published, kube, ssh, busy, error, stop }: RunningProps) {
           <pre>{clientConfig(url)}</pre>
         </details>
         <KubeSummary targets={kube} grants={published.kube} token={token} />
+        {published.http && <HttpSummary grants={published.http} token={token} />}
       </section>
       <section>
         <h3 className="row"><Wrench />已共享工具<small>{tools.length}</small></h3>
@@ -210,7 +214,7 @@ export default function Share(props: ShareProps) {
   const { published, project, env, busy, error, stop } = props
   return <section className="mh-share" data-testid="share-page" aria-label="对外共享" aria-busy={busy}>
     <div className="share-content">
-      {published ? <Running published={published} kube={props.kube} ssh={props.ssh} busy={busy} error={error} stop={stop} />
+      {published ? <Running published={published} kube={props.kube} ssh={props.ssh} sshTargets={props.sshTargets} busy={busy} error={error} stop={stop} />
         : <Setup key={JSON.stringify([project, env, !!props.ssh])} {...props} />}
       <div className="share-notice row"><ShieldCheck />
         <small>令牌仅限本次共享。切换项目或环境、停止共享或退出后失效。请勿明文保存。</small>

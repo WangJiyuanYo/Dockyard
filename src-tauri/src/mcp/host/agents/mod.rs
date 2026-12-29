@@ -22,6 +22,10 @@ pub(crate) struct Agents {
 }
 
 impl Agents {
+    pub(super) fn current_scope(&self, id: Uuid, environment: &str) -> bool {
+        self.directory.current_scope(id, environment)
+    }
+
     pub(crate) fn shutdown(&self) {
         self.shutdown.cancel();
     }
@@ -176,7 +180,7 @@ fn shared(app: &AppHandle) -> Outcome<Link> {
         .and_then(|slot| slot.running.as_ref())
         .ok_or("请先开启当前项目的临时共享")?;
     if !running.gateway.tools.iter().any(catalog::Entry::linkable) {
-        return Err("本次共享没有 SSH、Kubernetes 或上游工具".into());
+        return Err("本次共享没有 SSH、Kubernetes、HTTP 或上游工具".into());
     }
     Ok(Link {
         tools: running.gateway.tools.clone(),

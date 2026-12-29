@@ -5,7 +5,7 @@ fn queries_are_bounded_and_cannot_select_another_host_or_request_paths() {
     let parse = |input: Value| Query::parse(input.as_object().unwrap().clone());
     let defaults = parse(json!({})).unwrap();
     assert_eq!(defaults.limit, 30);
-    assert_eq!(defaults.target, TARGET);
+    assert_eq!(defaults.target, None);
     assert!(!defaults.refresh);
     assert!(parse(json!({
         "target":"s1", "query":"orders 运行中", "port":65535, "limit":100, "offset":4096, "refresh":true
@@ -13,7 +13,7 @@ fn queries_are_bounded_and_cannot_select_another_host_or_request_paths() {
     .is_ok());
     for input in [
         json!({"host":"localhost"}),
-        json!({"target":"s2"}),
+        json!({"target":"localhost"}),
         json!({"target":null}),
         json!({"command":"ls"}),
         json!({"paths":true}),
@@ -53,7 +53,7 @@ fn sharing_requires_a_live_session_and_explicit_valid_permissions() {
             paths,
             docker,
         };
-        let error = entries(&ssh, grant).err().unwrap();
+        let error = entries(&ssh, &[grant]).err().unwrap();
         assert_eq!(error.contains("请至少选择"), !java && (paths || !docker));
     }
     let mut grant = json!({"session":session,"java":true,"docker":false,"paths":false});

@@ -21,7 +21,7 @@ const props: ShareProps = {
 }
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => false, invoke: vi.fn() }))
-vi.mock('../../store', () => ({ set: vi.fn() }))
+vi.mock('../../store', () => ({ set: vi.fn(), useStore: () => undefined }))
 vi.mock('../../kube/session', () => ({
   useKubeSession: (select: (state: { targets: KubeTarget[] }) => KubeTarget[]) => select({ targets: props.kube }),
 }))

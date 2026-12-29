@@ -50,6 +50,8 @@
 .mh-share .share-ssh-summary { margin-bottom: 16px; }
 .mh-share .share-ssh-picker { gap: 8px; margin-top: 8px; font-size: 12px; }
 .mh-share .share-ssh-picker select { max-width: 75%; }
+.mh-share .share-http { padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.mh-share .share-http-row { gap: 8px; padding-right: 8px; font-size: 12px; }
 .mh-share .share-ssh-options { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 6px; }
 .mh-share .share-ssh :is(h3,.share-option) { margin-bottom: 0; }
 .mh-share .share-ssh .share-option { padding-block: 8px; }

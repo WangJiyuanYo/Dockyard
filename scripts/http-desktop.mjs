@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
+import { confirm, start } from './share-desktop.mjs'
 
 const field = (page, key) => page.getByTestId(`http-${key}`)
 const environment = page => page.getByLabel('当前环境', { exact: true })
@@ -43,6 +44,60 @@ async function configure(page, target) {
   await field(page, 'profile-save').click()
   await field(page, 'profile').waitFor({ state: 'hidden' })
   await field(page, 'scope').filter({ hasText: '已保存 Token' }).waitFor()
+}
+
+export async function verifyHttpSharing(page, pid, { resetProjects, screenshot }) {
+  const fixture = await service('MCP')
+  try {
+    await resetProjects(page)
+    await page.keyboard.press('Control+8')
+    await configure(page, fixture)
+    await field(page, 'url').fill('/echo')
+    await field(page, 'name').fill('QA 读取')
+    await field(page, 'save').click()
+    await field(page, 'saved').locator('option').filter({ hasText: 'QA 读取' }).waitFor({ state: 'attached' })
+    await field(page, 'new').click()
+    await field(page, 'url').fill('/create')
+    await field(page, 'method').selectOption('POST')
+    await field(page, 'name').fill('QA 写入')
+    await field(page, 'save').click()
+    await field(page, 'saved').locator('option').filter({ hasText: 'QA 写入' }).waitFor({ state: 'attached' })
+    await page.keyboard.press('Control+3')
+    await page.getByRole('button', { name: '对外共享', exact: true }).click()
+    const share = name => page.getByTestId(`share-${name}`)
+    await share('workspace').uncheck()
+    await share('port').fill('0')
+    await share('http-0').check()
+    await share('http-body-0').check()
+    await share('http-1').check()
+    await screenshot(page, 'mcp-http-setup')
+    const port = fixture.server.address().port
+    const client = await start(page, pid, 'httpMcp', port)
+    assert.deepEqual(client.list, ['dockyard_http_requests', 'dockyard_http_call'])
+    const catalog = (await client.call('dockyard_http_requests')).result.structuredContent
+    assert.deepEqual(catalog.requests, [
+      { target: 'h1', name: 'QA 读取', method: 'GET', includeBody: true },
+      { target: 'h2', name: 'QA 写入', method: 'POST', includeBody: false },
+    ])
+    assert((await client.call('dockyard_http_call', { target: 'h1', url: `${fixture.base}/wrong` })).result.isError)
+    assert((await client.call('dockyard_http_call', { target: 'h3' })).result.isError)
+    assert.equal(fixture.calls.length, 0)
+    const result = (await client.call('dockyard_http_call', { target: 'h1' })).result.structuredContent
+    assert.equal(result.status, 200)
+    assert.equal(JSON.parse(result.body).env, 'MCP')
+    assert(!JSON.stringify(result).includes(fixture.token))
+    assert(!JSON.stringify(result).includes(fixture.header))
+    assert.deepEqual(fixture.calls.at(-1), { url: '/v1/echo', credentials: 'initial', mode: 'shared' })
+    const written = await confirm(pid, 'httpMcpWrite', () => client.call('dockyard_http_call', { target: 'h2' }), port)
+    assert.equal(written.result.structuredContent.status, 200)
+    assert(!('body' in written.result.structuredContent))
+    assert.deepEqual(fixture.calls.at(-1), { url: '/v1/create', credentials: 'initial', mode: 'shared' })
+    await environment(page).selectOption('Dev')
+    await client.stopped()
+    assert.equal(fixture.calls.length, 2)
+  } finally {
+    await new Promise(resolve => fixture.server.close(resolve))
+  }
 }
 
 async function send(page, target, url, credentials, mode) {

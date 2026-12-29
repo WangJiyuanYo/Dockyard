@@ -68,6 +68,45 @@ pub(super) async fn unexpected_dialog(_: String) -> bool {
 }
 
 #[tokio::test]
+async fn shared_request_removes_known_credentials_and_honors_body_permission() {
+    let state = Requests::default();
+    for include_body in [false, true] {
+        let (server, mut request) = local().await;
+        request.project_id = Some(Uuid::new_v4());
+        let marker = Uuid::new_v4().to_string();
+        request
+            .headers
+            .push(("Authorization".into(), format!("Bearer {marker}")));
+        let bytes = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{{\"echo\":\"{marker}\",\"ok\":true}}");
+        let (sent, response) = tokio::join!(
+            reply(server, bytes.as_bytes()),
+            state.run_shared(
+                &request,
+                std::env::temp_dir(),
+                include_body,
+                unexpected_dialog
+            ),
+        );
+        assert!(sent.contains(&marker));
+        let response = response.unwrap();
+        assert_eq!(response["status"], 200);
+        assert!(!response.to_string().contains(&marker));
+        assert_eq!(response.get("body").is_some(), include_body);
+        assert!(response.get("headers").is_none());
+    }
+    let (server, mut request) = local().await;
+    request.project_id = Some(Uuid::new_v4());
+    request.method = "POST".into();
+    let cancelled = state
+        .run_shared(&request, std::env::temp_dir(), false, |_| async { false })
+        .await;
+    assert_eq!(cancelled, Err("cancelled"));
+    assert!(timeout(Duration::from_millis(25), server.accept())
+        .await
+        .is_err());
+}
+
+#[tokio::test]
 async fn local_get_preserves_status_repeated_headers_and_text() {
     let state = Requests::default();
     let (server, mut request) = local().await;

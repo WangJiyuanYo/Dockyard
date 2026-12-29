@@ -13,6 +13,7 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tokio::{sync::oneshot, time::timeout};
 use uuid::Uuid;
+use zeroize::{Zeroize, Zeroizing};
 
 pub(crate) mod profiles;
 
@@ -32,7 +33,7 @@ enum Environment {
     Production,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SendRequest {
     id: String,
@@ -44,6 +45,49 @@ pub struct SendRequest {
     headers: Vec<(String, String)>,
     body: Option<String>,
     timeout_ms: u64,
+}
+
+impl Drop for SendRequest {
+    fn drop(&mut self) {
+        self.url.zeroize();
+        if let Some(body) = &mut self.body {
+            body.zeroize();
+        }
+        for (_, value) in &mut self.headers {
+            value.zeroize();
+        }
+    }
+}
+
+impl SendRequest {
+    pub(crate) fn share_scope(&self) -> Option<(Uuid, &'static str)> {
+        let environment = match self.environment {
+            Environment::Local => "Local",
+            Environment::Dev => "Dev",
+            Environment::Test => "Test",
+            Environment::Staging => "Staging",
+            Environment::Production => "Production",
+        };
+        Some((self.project_id?, environment))
+    }
+
+    pub(crate) fn share_label(&self) -> Outcome<(String, bool)> {
+        let request = prepare(self)?;
+        if self.project_id.is_none() || self.timeout_ms > 30_000 {
+            return Err("共享请求必须属于项目且超时不能超过 30 秒");
+        }
+        let origin = request.url().origin().ascii_serialization();
+        let path = request.url().path();
+        let suffix = if self.profile_id.is_some() {
+            " · 继承环境凭据"
+        } else {
+            ""
+        };
+        Ok((
+            format!("{} {origin}{path}{suffix}", request.method()),
+            confirmation(&request, &self.environment).is_some() || self.profile_id.is_some(),
+        ))
+    }
 }
 
 #[derive(Serialize)]
@@ -147,6 +191,78 @@ impl Requests {
             profile.redact(&mut response);
         }
         Ok(response)
+    }
+
+    pub(crate) async fn run_shared<F>(
+        &self,
+        saved: &SendRequest,
+        directory: std::path::PathBuf,
+        include_body: bool,
+        confirm: impl FnOnce(String) -> F,
+    ) -> Outcome<serde_json::Value>
+    where
+        F: Future<Output = bool>,
+    {
+        let mut input = saved.clone();
+        input.id = Uuid::new_v4().to_string();
+        let mut known = Zeroizing::new(Vec::new());
+        if include_body {
+            let url = address(&input.url)?;
+            known.extend(url.query_pairs().filter_map(|(name, value)| {
+                (value.len() >= 6 || sensitive_name(&name.to_ascii_lowercase()))
+                    .then(|| value.into_owned())
+            }));
+            if let Some(body) = &input.body {
+                known.push(body.clone());
+            }
+            for (name, value) in &input.headers {
+                if matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "accept" | "accept-language" | "content-type"
+                ) {
+                    continue;
+                }
+                if value.len() >= 6 || sensitive_name(&name.to_ascii_lowercase()) {
+                    known.push(value.clone());
+                }
+                if name.eq_ignore_ascii_case("authorization") {
+                    if let Some((_, credential)) = value.split_once(' ') {
+                        known.push(credential.into());
+                    }
+                }
+            }
+        }
+        let response = self.run(input, Some(directory), confirm).await?;
+        let mut result = serde_json::json!({
+            "status": response.status, "reason": response.reason, "elapsedMs": response.elapsed_ms,
+            "size": response.size,
+        });
+        if include_body {
+            let content_type = response
+                .headers
+                .iter()
+                .find(|(key, _)| key == "content-type")
+                .map_or("", |(_, value)| {
+                    value.split(';').next().unwrap_or_default().trim()
+                });
+            if response.lossy || response.body.len() > 128 * 1024 {
+                result["bodyOmitted"] = serde_json::json!("响应包含非 UTF-8 数据或超过 128 KiB");
+            } else {
+                let text = crate::privacy::mask_for_share(&response.body, &known)?;
+                result["body"] = serde_json::json!(text);
+                if matches!(
+                    content_type,
+                    "application/json"
+                        | "text/plain"
+                        | "application/xml"
+                        | "text/xml"
+                        | "text/html"
+                ) {
+                    result["contentType"] = serde_json::json!(content_type);
+                }
+            }
+        }
+        Ok(result)
     }
 }
 
@@ -317,8 +433,8 @@ fn transport_error(error: reqwest::Error) -> &'static str {
     }
 }
 
-fn response_header(key: &str, value: &HeaderValue) -> String {
-    if [
+fn sensitive_name(key: &str) -> bool {
+    [
         "cookie",
         "auth",
         "token",
@@ -327,9 +443,14 @@ fn response_header(key: &str, value: &HeaderValue) -> String {
         "key",
         "credential",
         "signature",
+        "pass",
     ]
     .iter()
     .any(|field| key.contains(field))
+}
+
+fn response_header(key: &str, value: &HeaderValue) -> String {
+    if sensitive_name(key)
         || matches!(key, "location" | "content-location" | "refresh" | "link")
             && value
                 .as_bytes()

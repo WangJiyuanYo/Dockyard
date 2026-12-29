@@ -23,25 +23,26 @@ describe('MCP 共享范围', () => {
     const scope = { ...current, ssh }
     const draft = initialDraft(current.project, ssh)
     expect(prepareShare(draft, scope).options).toBeNull()
-    draft.ssh = { ...ssh, java: true, paths: false, docker: false }
+    const permission = { ...ssh, java: true, paths: false, docker: false }
+    draft.ssh.set(ssh.session, permission)
     const java = prepareShare(draft, scope)
     expect(java.count).toBe(2)
     expect(java.options).toStrictEqual({
       port: 18642, workspace: false, ports: false, tools: [], kube: [],
       ssh: { session: ssh.session, java: true, paths: false, docker: false },
     })
-    draft.ssh.paths = true
-    draft.ssh.docker = true
+    permission.paths = true
+    permission.docker = true
     expect(prepareShare(draft, scope).count).toBe(3)
-    draft.ssh.java = false
-    expect(prepareShare(draft, scope).selected).toEqual({ session: ssh.session, java: false, paths: false, docker: true })
-    draft.ssh.docker = false
+    permission.java = false
+    expect(prepareShare(draft, scope).selected).toEqual([{ session: ssh.session, java: false, paths: false, docker: true }])
+    permission.docker = false
     expect(prepareShare(draft, scope).options).toBeNull()
   })
 
   it('SSH 断开或同一主机重连后旧权限失效', () => {
     const draft = initialDraft('', ssh)
-    draft.ssh = { ...ssh, java: true, paths: true, docker: true }
+    draft.ssh.set(ssh.session, { ...ssh, java: true, paths: true, docker: true })
     expect(prepareShare(draft, { ...current, ssh: null }).options).toBeNull()
     expect(prepareShare(draft, { ...current, ssh: { ...ssh, session: 'next' } }).options).toBeNull()
     draft.ports = true

@@ -52,6 +52,8 @@ export type Published = {
 
 export type Choice = { session: string; server: string; name: string; description?: string }
 export type SshGrant = { session: string; java: boolean; paths: boolean; docker: boolean }
+export type HttpChoice = { id: string; name: string; method: string }
+type HttpGrant = HttpChoice & { includeBody: boolean }
 
 export function sshGrant(target?: SshTarget | null, selected?: SshGrant): SshGrant | undefined {
   if (!target || !selected || selected.session !== target.session || !(selected.java || selected.docker)) return
@@ -65,6 +67,8 @@ export type Options = {
   ports: boolean
   kube: KubeGrant[]
   ssh?: SshGrant
+  ssh_servers?: SshGrant[]
+  http?: HttpGrant[]
   tools: Choice[]
 }
 
@@ -74,8 +78,9 @@ export type ShareProps = {
   kube: KubeTarget[]
   ssh?: SshTarget | null
   sshTargets?: SshTarget[]
+  httpChoices?: HttpChoice[]
   choices: Choice[]
-  published: (Published & Pick<Options, 'kube' | 'ssh'>) | null
+  published: (Published & Pick<Options, 'kube' | 'ssh' | 'ssh_servers' | 'http'>) | null
   busy: boolean
   error: string
   openServices?: () => void
@@ -83,10 +88,12 @@ export type ShareProps = {
   stop: () => void
 }
 
-export type Draft = Omit<Options, 'port' | 'tools' | 'kube'> & {
+export type Draft = Omit<Options, 'port' | 'tools' | 'kube' | 'ssh' | 'ssh_servers' | 'http'> & {
   port: string
   tools: Set<string>
   kube: Map<string, KubePermissions>
+  ssh: Map<string, SshGrant>
+  http: Map<string, boolean>
 }
 
 export const minSharePort = 1024
@@ -95,7 +102,8 @@ export const maxUpstreamTools = 24
 
 export function initialDraft(project: string, ssh?: SshTarget | null): Draft {
   const workspace = !!project.trim()
-  return { port: '18642', workspace: !ssh && workspace, ports: !ssh && !workspace, kube: new Map(), tools: new Set() }
+  return { port: '18642', workspace: !ssh && workspace, ports: !ssh && !workspace,
+    kube: new Map(), ssh: new Map(), http: new Map(), tools: new Set() }
 }
 
 export function toggleKube(selected: Draft['kube'], key: string, checked: boolean, permission?: keyof KubePermissions) {
@@ -126,7 +134,7 @@ export function searchChoices(choices: Choice[], query: string) {
     [server, name, description].some(text => text?.toLowerCase().includes(term)))
 }
 
-export function prepareShare(draft: Draft, { project, kube, ssh, choices }: Pick<ShareProps, 'project' | 'kube' | 'ssh' | 'choices'>) {
+export function prepareShare(draft: Draft, { project, kube, ssh, sshTargets, choices, httpChoices }: Pick<ShareProps, 'project' | 'kube' | 'ssh' | 'sshTargets' | 'choices' | 'httpChoices'>) {
   const port = Number(draft.port)
   const invalidPort = !/^\d+$/.test(draft.port) || (port !== 0 && port < minSharePort) || port > maxSharePort
   const workspace = draft.workspace && !!project.trim()
@@ -138,13 +146,23 @@ export function prepareShare(draft: Draft, { project, kube, ssh, choices }: Pick
     return [{ session, context, namespace, label, diagnostics, clusterRead, changes }]
   })
   const tools = choices.filter(choice => draft.tools.has(choiceKey(choice)))
-  const selected = sshGrant(ssh, draft.ssh)
-  const sshCount = selected ? 1 + Number(selected.java) + Number(selected.docker) : 0
-  const count = Number(workspace) + Number(draft.ports) + kubeTools(grants).length + tools.length + sshCount
+  const selected = (sshTargets ?? (ssh ? [ssh] : [])).flatMap(target => {
+    const grant = sshGrant(target, draft.ssh.get(target.session))
+    return grant ? [grant] : []
+  })
+  const http = (httpChoices ?? []).flatMap(choice => draft.http.has(choice.id)
+    ? [{ ...choice, includeBody: draft.http.get(choice.id) === true }] : [])
+  const sshCount = selected.length ? 1 + Number(selected.some(item => item.java)) + Number(selected.some(item => item.docker)) : 0
+  const count = Number(workspace) + Number(draft.ports) + kubeTools(grants).length + tools.length + sshCount + (http.length ? 2 : 0)
   const error = invalidPort ? `请使用 ${minSharePort}–${maxSharePort} 的整数端口，或填 0 自动分配。`
-    : tools.length > maxUpstreamTools ? `每次最多共享 ${maxUpstreamTools} 个上游工具，请取消部分勾选。` : ''
+    : tools.length > maxUpstreamTools ? `每次最多共享 ${maxUpstreamTools} 个上游工具，请取消部分勾选。`
+      : http.length > 12 ? '每次最多共享 12 个 HTTP 请求。' : ''
   const options: Options | null = error || !count ? null : { port, workspace, ports: draft.ports, kube: grants, tools }
-  if (options && selected) options.ssh = selected
+  if (options && selected.length) {
+    options.ssh = selected[0]
+    if (selected.length > 1) options.ssh_servers = selected.slice(1)
+  }
+  if (options && http.length) options.http = http
   return { workspace, grants, selected, tools, count, invalidPort, error, options }
 }
 

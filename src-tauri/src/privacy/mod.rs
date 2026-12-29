@@ -1,6 +1,19 @@
 pub(crate) mod clipboard;
 mod entries;
 mod mask;
+
+pub(crate) fn mask_for_share(text: &str, values: &[String]) -> Result<String, &'static str> {
+    if values
+        .iter()
+        .any(|value| !value.is_empty() && value.len() < 4 && text.contains(value))
+    {
+        return Ok("••••••".into());
+    }
+    let known: Vec<_> = values.iter().map(|value| (value.as_str(), "KEY")).collect();
+    mask::mask(text, &known, true)
+        .map(|result| result.text)
+        .map_err(|_| "响应脱敏失败，未共享正文")
+}
 mod sessions;
 #[cfg(all(test, windows))]
 mod tests;

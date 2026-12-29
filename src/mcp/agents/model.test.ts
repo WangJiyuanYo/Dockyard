@@ -74,9 +74,9 @@ describe('常驻 Agent 配置', () => {
 
 describe('临时授权', () => {
   const base = ['dockyard_workspace', 'dockyard_port']
-  const temporary = ['dockyard_ssh_java', 'dockyard_kube_get', 'upstream_3_check']
+  const temporary = ['dockyard_ssh_java', 'dockyard_kube_get', 'dockyard_http_call', 'upstream_3_check']
 
-  it('只从本次共享中接入 SSH、Kubernetes 和上游工具', () => {
+  it('从本次共享中接入 SSH、Kubernetes、HTTP 和上游工具', () => {
     expect(linkOptions(agent, projects[0], [...base, 'other', ...temporary])).toEqual({ tools: temporary, reason: '' })
     expect(linkOptions(agent, projects[0], base).reason).toContain('未授权')
     expect(linkOptions(agent, projects[0]).reason).toContain('开启临时共享')

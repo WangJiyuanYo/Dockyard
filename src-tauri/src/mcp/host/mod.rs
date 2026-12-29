@@ -2,6 +2,7 @@ pub(crate) mod agents;
 mod catalog;
 mod http;
 mod kubernetes;
+mod requests;
 mod service;
 mod ssh;
 
@@ -151,10 +152,11 @@ async fn start(app: &AppHandle, options: Options, cancel: CancellationToken) -> 
                 }
             }
             catalog::Source::Ssh(route) => {
-                if let Some(lifetime) = route.lifetime()? {
-                    revoke_on_close(lifetime, revoked);
+                for lifetime in route.lifetimes()? {
+                    revoke_on_close(lifetime, cancel.clone());
                 }
             }
+            catalog::Source::Http(route) => route.check_scope(app)?,
             catalog::Source::Upstream { session, .. } => {
                 let mut stopped = session.stopped.subscribe();
                 if *stopped.borrow() {
@@ -211,6 +213,7 @@ pub(crate) async fn share_start(
             Ok(info)
         }
         Err(message) => {
+            cancel.cancel();
             *slot = None;
             Err(message)
         }

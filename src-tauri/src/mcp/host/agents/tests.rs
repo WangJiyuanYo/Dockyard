@@ -1,5 +1,5 @@
 use super::*;
-use crate::mcp::host::kubernetes;
+use crate::mcp::host::{kubernetes, requests};
 use reqwest::{Client, StatusCode};
 use serde_json::{json, Value};
 use std::{fs, net::TcpListener, path::Path, sync::Arc, time::Duration};
@@ -245,7 +245,7 @@ async fn restart_rotation_conflict_and_removal_are_isolated_per_agent() {
 
 #[cfg(windows)]
 #[tokio::test]
-async fn linked_kube_catalog_excludes_port_and_expires_without_stopping_agent() {
+async fn linked_kube_and_http_catalog_excludes_port_and_expires_without_stopping_agent() {
     let root = tempfile::tempdir().unwrap();
     let port = free_port();
     let (directory, saved) = setup(root.path(), port);
@@ -260,6 +260,15 @@ async fn linked_kube_catalog_excludes_port_and_expires_without_stopping_agent() 
     crate::kube::tests::verified(&kube, "dev", "team");
     let grant = serde_json::from_value(json!({"session":"session","context":"dev","namespace":"team","label":"QA","diagnostics":false,"clusterRead":false,"changes":false})).unwrap();
     let mut entries = kubernetes::entries(&kube, &[grant]).unwrap();
+    let http = serde_json::from_value(json!({
+        "name":"QA 健康检查", "method":"GET", "includeBody":false,
+        "request":{
+            "id":"check", "projectId":Uuid::new_v4(), "environment":"Test", "method":"GET",
+            "url":"http://127.0.0.1:9000/health", "headers":[], "timeoutMs":5000
+        }
+    }))
+    .unwrap();
+    entries.extend(requests::entries(&[http]).unwrap());
     entries.push(catalog::Entry::port());
     let entries = Arc::new(entries);
     let parent = CancellationToken::new();
@@ -270,6 +279,7 @@ async fn linked_kube_catalog_excludes_port_and_expires_without_stopping_agent() 
     access.bind(Some(link()));
     let response = tools(port, &saved.token).await.1.to_string();
     assert!(response.contains("dockyard_kube_targets"));
+    assert!(response.contains("dockyard_http_requests") && response.contains("dockyard_http_call"));
     assert!(!response.contains("dockyard_port") && !response.contains("dockyard_kube_scale"));
     let child = access.linked().unwrap().cancel;
     access.bind(None);
@@ -278,4 +288,5 @@ async fn linked_kube_catalog_excludes_port_and_expires_without_stopping_agent() 
     parent.cancel();
     let response = tools(port, &saved.token).await.1.to_string();
     assert!(response.contains("dockyard_projects") && !response.contains("dockyard_kube"));
+    assert!(!response.contains("dockyard_http"));
 }
