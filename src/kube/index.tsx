@@ -15,6 +15,7 @@ import Output from './Output'
 import { useKubeSession } from './session'
 import { useKube } from './useKube'
 import { VersionStatus } from './Versions'
+import '../connection-layout.css'
 import './kube.css'
 
 const icons = {
@@ -157,27 +158,31 @@ function KubePanel({ project, active }: Props) {
   const status = disconnecting ? '断开中…' : task?.kind === 'connect' ? '连接中…'
     : task?.kind === 'match' ? '检测版本中…' : versionError.includes('取消') ? '已取消检测' : versionError ? '版本检测失败'
     : !connection ? '未连接' : verified ? '已连接' : '已载入配置'
-  return <section className="dy-kube" data-testid="kube-page" aria-label="Kubernetes 工作区" hidden={!active}>
-    <div className="kube-wrap stack">
-      <header className="kube-title row">
-        <h1>Kubernetes</h1>
-        <span className="kube-project muted grow" title={project?.name}>{project?.name ?? '独立连接'}</span>
-        {(project || production) && <span className={`kube-env row ${production ? 'danger' : 'accent'}`} data-testid="kube-env">
-          {production && <TriangleAlert size={14} />}{production ? 'Production' : project?.env}
-        </span>}
-        <span className={`kube-state row ${verified ? 'accent' : 'muted'}`} role="status">
-          {status}
-        </span>
-        {hasTargets && <button className="outline" data-testid="kube-share" title="配置 MCP 对外共享"
-          onClick={() => openMcp('dockyard:share')}><Share2 size={14} />MCP 共享</button>}
-        {connection && <button className="outline" data-testid="kube-disconnect" onClick={() => void disconnect()}>
-          <Unplug size={14} />断开连接
-        </button>}
-      </header>
-      <Connections kube={kube} active={active} />
-      <div className="kube-panel stack grow" id="kube-current" role="tabpanel" aria-labelledby={`kube-tab-${selected.id}`} key={selected.id}>
-        {connection ? <Workspace key={`${settings.context}/${settings.namespace}`} active={active} production={production}
-          connection={connection} kube={kube} /> : <ConnectForm active={active} project={!!project} production={project?.env === 'Production'} kube={kube} />}
+  return <section className="connection-page" data-testid="kube-page" aria-label="Kubernetes 工作区" hidden={!active}>
+    <div className="connection-layout with-connections">
+      <Connections kube={kube} active={active} productionEnvironment={project?.env === 'Production'} />
+      <div className="dy-kube connection-content">
+        <div className="kube-wrap stack">
+          <header className="kube-title row">
+            <h1>Kubernetes</h1>
+            <span className="kube-project muted grow" title={project?.name}>{project?.name ?? '独立连接'}</span>
+            {(project || production) && <span className={`kube-env row ${production ? 'danger' : 'accent'}`} data-testid="kube-env">
+              {production && <TriangleAlert size={14} />}{production ? 'Production' : project?.env}
+            </span>}
+            <span className={`kube-state row ${verified ? 'accent' : 'muted'}`} role="status">
+              {status}
+            </span>
+            {hasTargets && <button className="outline" data-testid="kube-share" title="配置 MCP 对外共享"
+              onClick={() => openMcp('dockyard:share')}><Share2 size={14} />MCP 共享</button>}
+            {connection && <button className="outline" data-testid="kube-disconnect" onClick={() => void disconnect()}>
+              <Unplug size={14} />断开连接
+            </button>}
+          </header>
+          <div className="kube-panel stack grow" id="kube-current" role="tabpanel" aria-labelledby={`kube-tab-${selected.id}`} key={selected.id}>
+            {connection ? <Workspace key={`${settings.context}/${settings.namespace}`} active={active} production={production}
+              connection={connection} kube={kube} /> : <ConnectForm active={active} project={!!project} production={project?.env === 'Production'} kube={kube} />}
+          </div>
+        </div>
       </div>
     </div>
   </section>

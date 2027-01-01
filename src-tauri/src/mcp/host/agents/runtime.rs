@@ -34,6 +34,9 @@ impl Drop for Instance {
     fn drop(&mut self) {
         if let Some(gateway) = self.gateway.take() {
             gateway.cancel.cancel();
+            if let Some(access) = gateway.agent {
+                access.bind(None);
+            }
         }
     }
 }

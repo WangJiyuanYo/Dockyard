@@ -1,0 +1,28 @@
+.connection-page { container:connection-page / size; height:100% }
+.connection-layout { display:grid; grid-template:minmax(0,1fr) / minmax(0,1fr); height:100% }
+.connection-layout.with-connections { grid-template-columns:clamp(172px,25%,224px) minmax(0,1fr) }
+.connection-content { min-width:0; min-height:0; overflow:auto }
+.connection-sidebar { display:flex; flex-direction:column; background:var(--panel); border-right:1px solid var(--border); min-height:0 }
+.connection-sidebar-head { flex:none; gap:4px; padding:14px 10px 10px 14px }
+.connection-sidebar-head h2 { font-size:13px; margin:0 }
+.connection-sidebar-head span { font-size:11px }
+.connection-sidebar-head .icon { flex:none; width:28px; height:28px }
+.connection-sidebar-head .connection-remove:hover:enabled { color:var(--danger) }
+.connection-list { overflow:auto; min-height:0; list-style:none; margin:0; padding:3px 8px 10px; scrollbar-width:thin }
+.connection-row { text-align:left; width:100%; padding:8px; align-items:flex-start; gap:7px; border:1px solid transparent; margin-bottom:3px }
+.connection-row:is([aria-current=true],[aria-selected=true]) { background:var(--soft); border-color:var(--border) }
+.connection-row>svg { flex:none; margin-top:2px }
+.connection-label { display:grid; grid-template-columns:minmax(0,1fr); gap:3px }
+.connection-label bdi:first-child { font-size:12px; font-weight:600 }
+.connection-label .mono,.connection-status { font-size:11px }
+.connection-status { gap:5px; flex-wrap:wrap }
+.connection-status::before { content:''; background:currentColor; flex:none; width:5px; height:5px; border-radius:50% }
+
+@container connection-page (max-width:620px) {
+  .connection-layout.with-connections { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) }
+  .connection-sidebar { border-right:0; border-bottom:1px solid var(--border) }
+  .connection-sidebar-head { padding-block:7px }
+  .connection-list { display:flex; gap:4px; padding-bottom:5px }
+  .connection-list>* { flex:0 0 155px; min-width:0 }
+  .connection-list>.connection-row { align-self:stretch }
+}

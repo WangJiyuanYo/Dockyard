@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 const EXPIRED: &str = "SSH 授权已失效，请在工作台重新连接并授权";
 const INVALID: &str = "SSH 查询参数无效，请检查目标、搜索词、端口及分页范围";
+const INVENTORY_LIMIT: usize = 10;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -34,7 +35,14 @@ struct Target {
 
 pub(super) struct Route {
     targets: Arc<Vec<Target>>,
-    kind: Option<Kind>,
+    action: Action,
+}
+
+#[derive(Clone, Copy)]
+enum Action {
+    Targets,
+    Inventory,
+    List(Kind),
 }
 
 #[derive(Deserialize)]
@@ -80,10 +88,10 @@ impl Query {
     }
 }
 
-fn schema(targets: &[Target], kind: Kind) -> Value {
+fn schema(targets: &[Target], kind: Option<Kind>) -> Value {
     let ids: Vec<_> = targets
         .iter()
-        .filter(|target| target.allows(kind))
+        .filter(|target| kind.is_none_or(|kind| target.allows(kind)))
         .map(|target| &target.id)
         .collect();
     let mut schema = json!({
@@ -93,7 +101,7 @@ fn schema(targets: &[Target], kind: Kind) -> Value {
             "query":{"type":"string","maxLength":128,"description":"仅检索已授权字段，空格分隔的词需同时匹配"},
             "port":{"type":"integer","minimum":1,"maximum":65535,"description":"精确匹配 TCP 监听端口或 Docker 主机侧、容器侧端口"},
             "offset":{"type":"integer","minimum":0,"maximum":4096,"default":0},
-            "limit":{"type":"integer","minimum":1,"maximum":100,"default":30},
+            "limit":{"type":"integer","minimum":1,"maximum":100,"default":if kind.is_none() { INVENTORY_LIMIT } else { Query::default().limit }},
             "refresh":{"type":"boolean","default":false,"description":"默认读取最近一次成功清单，collectedAt 为 Unix 毫秒。设为 true 重新执行固定只读采集，翻页时请保持 false"}
         }
     });
@@ -133,34 +141,40 @@ pub(super) fn entries(ssh: &Ssh, grants: &[Grant]) -> Outcome<Vec<Entry>> {
             })
             .collect::<Outcome<Vec<_>>>()?,
     );
-    let route = |kind| {
+    let route = |action| {
         Source::Ssh(Route {
             targets: targets.clone(),
-            kind,
+            action,
         })
     };
     let mut tools = vec![Entry::read_only(
         "dockyard_ssh_targets",
         "列出本次共享的 SSH 临时目标和 Java、完整路径、Docker 读取权限",
         json!({"type":"object","properties":{},"additionalProperties":false}),
-        route(None),
+        route(Action::Targets),
     )];
     if grants.iter().any(|grant| grant.java) {
         tools.push(Entry::read_only(
             "dockyard_ssh_java",
             "查询已授权目标的 Java 名称、PID、TCP 监听端口及可选的完整路径",
-            schema(&targets, Kind::Java),
-            route(Some(Kind::Java)),
+            schema(&targets, Some(Kind::Java)),
+            route(Action::List(Kind::Java)),
         ));
     }
     if grants.iter().any(|grant| grant.docker) {
         tools.push(Entry::read_only(
             "dockyard_ssh_docker",
             "查询 Docker 容器、镜像、状态、端口映射、网络、Compose 服务和版本",
-            schema(&targets, Kind::Docker),
-            route(Some(Kind::Docker)),
+            schema(&targets, Some(Kind::Docker)),
+            route(Action::List(Kind::Docker)),
         ));
     }
+    tools.push(Entry::read_only(
+        "dockyard_ssh_inventory",
+        "一次查询同一 SSH 目标的已授权 Java 和 Docker 清单。分页参数分别应用于两类清单。",
+        schema(&targets, None),
+        route(Action::Inventory),
+    ));
     Ok(tools)
 }
 
@@ -202,8 +216,14 @@ impl Target {
 }
 
 impl Route {
+    pub(super) fn catalog(&self) -> Option<Value> {
+        matches!(self.action, Action::Targets).then(|| json!(self.targets.iter().map(|item| json!({
+            "target": item.id, "java": item.grant.java, "paths": item.grant.paths, "docker": item.grant.docker,
+        })).collect::<Vec<_>>()))
+    }
+
     pub(super) fn lifetimes(&self) -> Outcome<Vec<CancellationToken>> {
-        if self.kind.is_some() {
+        if !matches!(self.action, Action::Targets) {
             return Ok(Vec::new());
         }
         self.targets
@@ -213,40 +233,44 @@ impl Route {
     }
 
     pub(super) fn description(&self) -> Outcome<Vec<String>> {
-        if self.kind.is_some() {
+        if !matches!(self.action, Action::Targets) {
             return Ok(Vec::new());
         }
         self.targets.iter().map(Target::description).collect()
     }
 
-    fn target(&self, query: &Query, kind: Kind) -> Outcome<&Target> {
+    fn target(&self, query: &Query) -> Outcome<&Target> {
         let target = match &query.target {
             Some(id) => self.targets.iter().find(|target| target.id == *id),
             None if self.targets.len() == 1 => self.targets.first(),
             None => None,
         };
         target
-            .filter(|target| target.allows(kind))
+            .filter(|target| match self.action {
+                Action::List(kind) => target.allows(kind),
+                _ => true,
+            })
             .ok_or_else(|| "请指定具有此权限的 SSH target，见 dockyard_ssh_targets".into())
     }
 
     pub(super) fn audit(&self, args: &Map<String, Value>) -> Option<String> {
         let query = Query::parse(args.clone()).ok()?;
-        Some(self.target(&query, self.kind?).ok()?.id.clone())
+        Some(self.target(&query).ok()?.id.clone())
     }
 
-    pub(super) async fn execute(&self, args: Map<String, Value>) -> Outcome<Value> {
-        let Some(kind) = self.kind else {
+    pub(super) async fn execute(&self, mut args: Map<String, Value>) -> Outcome<Value> {
+        if let Some(targets) = self.catalog() {
             if !args.is_empty() {
                 return Err(INVALID.into());
             }
-            let targets: Vec<_> = self.targets.iter().map(|item| json!({
-                "target": item.id, "java": item.grant.java, "paths": item.grant.paths, "docker": item.grant.docker,
-            })).collect();
             return Ok(json!({"targets": targets}));
-        };
+        }
+        if matches!(self.action, Action::Inventory) {
+            args.entry("limit")
+                .or_insert_with(|| json!(INVENTORY_LIMIT));
+        }
         let query = Query::parse(args)?;
-        let target = self.target(&query, kind)?;
+        let target = self.target(&query)?;
         let session = target.live()?;
         let snapshot = if query.refresh {
             session.refresh().await?
@@ -260,7 +284,18 @@ impl Route {
             limit: query.limit,
             paths: target.grant.paths,
         };
-        let mut result = page(&snapshot.data, kind, &filter)?;
+        let mut result = match self.action {
+            Action::List(kind) => page(&snapshot.data, kind, &filter)?,
+            _ => {
+                let mut result = json!({});
+                for (key, kind) in [("java", Kind::Java), ("docker", Kind::Docker)] {
+                    if target.allows(kind) {
+                        result[key] = page(&snapshot.data, kind, &filter)?;
+                    }
+                }
+                result
+            }
+        };
         if !session.active() {
             return Err(EXPIRED.into());
         }

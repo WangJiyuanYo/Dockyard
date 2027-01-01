@@ -10,7 +10,7 @@ import { promisify } from 'node:util'
 const field = (page, name) => page.getByTestId(`agent-${name}`)
 const row = (page, agent) => field(page, 'row').filter({ has: page.getByText(agent.name, { exact: true }) })
 const endpoint = agent => `http://127.0.0.1:${agent.port}/mcp`
-const toolNames = ports => ports ? ['dockyard_port', 'dockyard_projects', 'dockyard_workspace'] : ['dockyard_projects', 'dockyard_workspace']
+const toolNames = ports => ['dockyard_context', ...(ports ? ['dockyard_port'] : []), 'dockyard_projects', 'dockyard_workspace']
 
 async function fixture() {
   const marker = randomUUID()
@@ -240,10 +240,44 @@ export async function verifyLinkedAgent(page, { pid, ipc, port, approveEcho, sto
     await api.denied(tool, { message: marker })
     await confirm(page, pid, agent, 'link', port)
     await field(page, 'unlink').waitFor()
-    await field(page, 'open-share').click()
+    await page.getByRole('button', { name: '对外共享', exact: true }).click()
     await stop()
     await api.denied(tool, { message: marker })
     await api.workspace(active, true)
+    const alternate = projects.find(project => project.id !== active.id)
+    assert(alternate)
+    await openAgents(page)
+    const before = await api.call('dockyard_context')
+    assert.deepEqual(before.result.structuredContent, {
+      projects: [{ id: active.id, name: active.name, env: active.env, active: true }], ports: false,
+    })
+    assert.deepEqual(JSON.parse(before.result.content[0].text), before.result.structuredContent)
+    await api.denied('dockyard_context', { projectId: alternate.id })
+    const direct = 'upstream_1_echo'
+    const grant = async () => {
+      await field(page, 'grant').click()
+      assert.equal(await field(page, 'grant-save').isDisabled(), true)
+      assert.equal(await page.getByTestId('share-port').count(), 0)
+      await page.getByTestId('share-tools').locator('label.share-option').filter({ hasText: 'echo' }).getByRole('checkbox').check()
+      await confirm(page, pid, agent, 'grant-save', port)
+      await field(page, 'unlink').waitFor()
+    }
+    await grant()
+    assert.deepEqual((await api.call('dockyard_context')).result.structuredContent.upstream, [direct])
+    await api.denied(tool, { message: marker })
+    assert.equal((await approveEcho(() => api.call(direct, { message: marker }), marker)).result.structuredContent.value, marker)
+    await field(page, 'unlink').click()
+    await field(page, 'grant').waitFor()
+    await api.denied(direct, { message: marker })
+    await grant()
+    await switchProject(page, alternate)
+    await until(async () => !(await lookup(page, agent)).linked)
+    await api.denied(direct, { message: marker })
+    const after = (await api.call('dockyard_context')).result.structuredContent
+    assert.deepEqual(after, {
+      projects: [{ id: active.id, name: active.name, env: active.env, active: false }], ports: false,
+    })
+    await switchProject(page, active)
   } finally {
     if (agent.id) {
       await openAgents(page)

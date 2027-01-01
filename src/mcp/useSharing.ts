@@ -14,6 +14,7 @@ import { coversKube, workspaceSummary, type Options, type Published, type ShareP
 type Connections = ReturnType<typeof useConnections>['connections']
 type Grant = { scope: string; options: Options; name: string; http: ReturnType<typeof prepareHttp> }
 const revoke = (scope: string) => invoke<void>('share_stop', { scope })
+const revokeAgent = (id: string, scope: string) => invoke<void>('agent_revoke', { id, scope })
 
 export function prepareHttp(project: Project | undefined, selected: Options['http'] = []) {
   return selected.map(({ id, name, method, includeBody }) => {
@@ -35,7 +36,7 @@ function retainsHttp(project: Project | undefined, grant: Grant) {
   }
 }
 
-export function useSharing(context: McpContext, servers: Server[], connections: Connections, visible: boolean): ShareProps {
+export function useSharing(context: McpContext, servers: Server[], connections: Connections, visible: boolean) {
   const kube = useKubeSession(state => state.targets)
   const ssh = useSshTarget(state => state.target)
   const sshTargets = useSshTarget(state => state.targets)
@@ -46,6 +47,7 @@ export function useSharing(context: McpContext, servers: Server[], connections: 
   const [busy, pending] = useState(false)
   const [error, failure] = useState('')
   const grant = useRef<Grant | null>(null)
+  const agentGrants = useRef(new Map<string, Grant>())
   const choices = useMemo(() => servers.flatMap(server => {
     const live = connections[server.id]
     return server.enabled && live?.status === 'ready' ? live.catalog.tool.map(tool => ({
@@ -76,7 +78,7 @@ export function useSharing(context: McpContext, servers: Server[], connections: 
       }
     }
   }, [clear])
-  const start = async (options: Options) => {
+  const start: ShareProps['start'] = async (options) => {
     if (grant.current) return
     let http: ReturnType<typeof prepareHttp>
     try {
@@ -112,8 +114,29 @@ export function useSharing(context: McpContext, servers: Server[], connections: 
     }
   }
 
+  const authorize = async (id: string, options: Options) => {
+    const http = prepareHttp(httpProject, options.http)
+    const current = { scope: crypto.randomUUID(), options, name: context.name, http }
+    agentGrants.current.set(id, current)
+    try {
+      await invoke('agent_authorize', {
+        id, scope: current.scope, project: context.projectId, environment: context.env,
+        options: { ...options, port: 0, workspace: null, ports: false, http,
+          tools: options.tools.map(({ session, name }) => ({ session, name })) },
+      })
+      if (agentGrants.current.get(id) !== current) await revokeAgent(id, current.scope)
+    } catch (error) {
+      if (agentGrants.current.get(id) === current) agentGrants.current.delete(id)
+      throw error
+    }
+  }
+
   useLayoutEffect(() => {
     const close = () => {
+      for (const [id, item] of agentGrants.current) {
+        void revokeAgent(id, item.scope).catch(() => notify('无法确认 Agent 授权已撤销，请停止对应 Agent'))
+      }
+      agentGrants.current.clear()
       const current = grant.current
       if (!current) return
       grant.current = null
@@ -127,14 +150,18 @@ export function useSharing(context: McpContext, servers: Server[], connections: 
     }
   }, [])
   useLayoutEffect(() => {
+    const valid = ({ options, ...item }: Grant) => coversKube(kube, options.kube)
+      && [options.ssh, ...options.ssh_servers ?? []].every(grant => !grant || sshTargets.some(target => target.session === grant.session))
+      && retainsHttp(httpProject, { ...item, options })
+      && options.tools.every(tool => choices.some(item => item.session === tool.session && item.name === tool.name))
+    for (const [id, item] of agentGrants.current) {
+      if (valid(item)) continue
+      agentGrants.current.delete(id)
+      void revokeAgent(id, item.scope).catch(() => notify('无法确认 Agent 授权已撤销，请停止对应 Agent'))
+    }
     const current = grant.current
     if (!current) return
-    const { options } = current
-    const changed = !coversKube(kube, options.kube)
-      || [options.ssh, ...options.ssh_servers ?? []].some(grant => grant && !sshTargets.some(target => target.session === grant.session))
-      || !retainsHttp(httpProject, current)
-    const missing = options.tools.some(tool => !choices.some(item => item.session === tool.session && item.name === tool.name))
-    if (changed || missing || (options.workspace && current.name !== context.name)) {
+    if (!valid(current) || (current.options.workspace && current.name !== context.name)) {
       void stop('共享范围已变化，已停止 MCP 共享')
     }
   }, [kube, sshTargets, choices, context.name, httpProject, stop])
@@ -174,6 +201,6 @@ export function useSharing(context: McpContext, servers: Server[], connections: 
   return {
     project: context.name, env: context.env, kube,
     ssh: shared ? sshTargets.find(target => target.session === shared.session) : ssh, sshTargets, httpChoices,
-    choices, published, busy, error, start, stop: () => void stop(),
+    choices, published, busy, error, start, stop: () => void stop(), authorize,
   }
 }

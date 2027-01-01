@@ -3,12 +3,13 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { ChevronDown, ChevronUp, Database, FileCode2, GitBranch, History, LayoutDashboard, Link2, Maximize2, Minus, Network, PanelLeft, PanelRight, PlugZap, Search, Send, Server, Settings, ShipWheel, SquareTerminal, Terminal, Vault, Workflow, Wrench, X } from 'lucide-react'
 import { desktop } from './bridge'
 import { useSshTarget } from './ssh/target'
-import { environments, formatDate, pageKeys, type Project } from './model'
+import { environments, formatDate, pageKeys, supportsProjectSidebar, type Project } from './model'
 import { current, editProject, flush, get, navigate, openMcp, palette, set, update, useStore } from './store'
 import { UpdateAvailable } from './UpdatePanel'
 import logo from '../mark.svg'
 
 export function togglePanel(side: 'projects' | 'actions') {
+  if (side === 'projects' && !supportsProjectSidebar(get().page)) return
   update(({ layout }) => ({ layout: { ...layout, [side]: !layout[side] } }))
 }
 export function toggleRuns() {
@@ -16,11 +17,12 @@ export function toggleRuns() {
 }
 export function Titlebar({ project }: { project?: Project }) {
   const layout = useStore(state => state.data.layout)
-  const home = useStore(state => state.page === 'home')
+  const page = useStore(state => state.page)
   const win = desktop ? getCurrentWindow() : null
   return <header className="dy-titlebar row" data-tauri-drag-region>
     <span className="dy-brand row" data-tauri-drag-region><img src={logo} alt="" draggable={false} />Dockyard</span>
-    <button className="icon" aria-pressed={layout.projects} title="项目栏 · Ctrl B" onClick={() => togglePanel('projects')}><PanelLeft /></button>
+    {supportsProjectSidebar(page) && <button className="icon" aria-pressed={layout.projects} title="项目栏 · Ctrl B"
+      onClick={() => togglePanel('projects')}><PanelLeft /></button>}
     <button className="dy-switch" title="切换项目" onClick={() => palette('@')}><span className="truncate">{project?.name || '选择项目'}</span><ChevronDown size={13} /></button>
     <div className="grow h-full" data-tauri-drag-region />
     <button className="dy-search" onClick={() => palette()}><Search size={15} /><span className="grow">搜索或执行命令</span><kbd>Ctrl K</kbd></button>
@@ -29,7 +31,7 @@ export function Titlebar({ project }: { project?: Project }) {
       <i /><select aria-label="当前环境" value={project.env} onChange={event => editProject({ env: event.target.value as Project['env'] })}>{environments.map(env => <option key={env}>{env}</option>)}</select>
       <ChevronDown size={12} />
     </label>}
-    {home && project && <button className="icon dy-actions-toggle" aria-pressed={layout.actions} title="快捷栏 · Ctrl Shift B" onClick={() => togglePanel('actions')}><PanelRight /></button>}
+    {page === 'home' && project && <button className="icon dy-actions-toggle" aria-pressed={layout.actions} title="快捷栏 · Ctrl Shift B" onClick={() => togglePanel('actions')}><PanelRight /></button>}
     {win && <div className="dy-window">
       <button title="最小化" onClick={() => void win.minimize()}><Minus /></button>
       <button title="最大化 / 还原" onClick={() => void win.toggleMaximize()}><Maximize2 /></button>

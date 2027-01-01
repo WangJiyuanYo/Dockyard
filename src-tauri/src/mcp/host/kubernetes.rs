@@ -84,6 +84,7 @@ impl Target {
 enum Action {
     Get,
     Targets,
+    Overview,
     Describe,
     Logs,
     Events,
@@ -102,7 +103,7 @@ impl Action {
 
     fn allowed(self, target: &Target) -> bool {
         match self {
-            Self::Get | Self::Targets => true,
+            Self::Get | Self::Targets | Self::Overview => true,
             Self::Namespaces | Self::Nodes => target.permissions.cluster_read,
             Self::Restart | Self::Scale => target.permissions.changes,
             _ => target.permissions.diagnostics,
@@ -195,6 +196,7 @@ impl Route {
                 }
                 Request::Get(resource)
             }
+            Action::Overview => Request::Overview,
             Action::Describe => Request::Describe(take("resource")?, take("name")?),
             Action::Logs => {
                 let pod = take("pod")?;

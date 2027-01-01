@@ -1,9 +1,10 @@
-.dy-ssh { container:ssh / size; height:100%; overflow:auto }
+.ssh-content { container:ssh / size }
 .ssh-wrap {
   height:100%; width:min(100%,820px); margin:auto; gap:16px;
   padding:clamp(18px,30cqh - 126px,110px) clamp(16px,3cqi,36px) 18px
 }
 .ssh-wrap.ssh-online { width:min(100%,1220px); padding-top:22px; gap:12px }
+.with-connections .ssh-wrap { padding-top:22px }
 .ssh-wrap>:not(.ssh-inventory),.ssh-inventory>:not(.ssh-results) { flex-shrink:0 }
 .ssh-header { gap:10px; min-height:34px }
 .ssh-project,.ssh-columns code,.ssh-pair bdi,.ssh-path span,.ssh-fingerprint bdi { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
@@ -18,12 +19,6 @@
 .ssh-state::before { content:""; width:6px; height:6px; background:currentColor; border-radius:50% }
 .ssh-header .outline,.ssh-profiles .outline,.ssh-export { height:32px; font-size:12px }
 .ssh-header .ssh-share { color:var(--accent) }
-.ssh-switcher { gap:8px; min-height:38px; flex-wrap:wrap }
-.ssh-switcher label { gap:8px; color:var(--muted); min-width:min(100%,185px) }
-.ssh-switcher label svg { flex:none }
-.ssh-switcher select { color:var(--text); width:0; height:34px; text-overflow:ellipsis }
-.ssh-switcher .outline { height:34px; font-size:12px }
-.ssh-count { font-size:12px; white-space:nowrap }
 .ssh-login { padding:clamp(16px,2.5cqi,24px); border:1px solid var(--border); border-radius:9px; background:var(--panel); gap:16px }
 .ssh-login .ssh-profiles { padding-bottom:16px; border-bottom:1px solid var(--border) }
 .ssh-profiles { gap:4px }
@@ -31,7 +26,6 @@
 .ssh-server-field:focus-within { border-color:var(--accent) }
 .ssh-server-field input:not([type=checkbox]) { font-size:12.5px; height:32px; background:transparent; border:0; padding:4px 9px }
 .ssh-method { white-space:nowrap; gap:5px; margin-left:6px }
-.ssh-switcher .ssh-remove:hover:enabled { color:var(--danger) }
 .ssh-save { margin-left:4px; min-width:90px }
 .ssh-save:disabled { color:var(--muted); opacity:.8 }
 .ssh-setup { gap:16px }
@@ -147,7 +141,7 @@
   .ssh-docker .ssh-pair bdi:first-child { font-size:12px }
 }
 @container ssh (max-height:570px) {
-  .ssh-wrap,.ssh-wrap.ssh-online { padding-block:14px 10px; gap:10px }
+  .ssh-wrap,.ssh-wrap.ssh-online,.with-connections .ssh-wrap { padding-block:14px 10px; gap:10px }
   .ssh-login { padding:14px 16px; gap:12px }
   .ssh-login .ssh-profiles,.ssh-identity { padding-bottom:10px }
   .ssh-setup { gap:12px }

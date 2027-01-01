@@ -136,6 +136,8 @@ fn main() {
             agents::agent_token,
             agents::agent_save,
             agents::agent_action,
+            agents::agent_authorize,
+            agents::agent_revoke,
             agents::agent_background,
             http_client::profiles::http_save_profile,
             http_client::http_send,

@@ -8,6 +8,7 @@ import { withSshFixture } from './ssh-fixture.mjs'
 const targets = 'dockyard_ssh_targets'
 const java = 'dockyard_ssh_java'
 const docker = 'dockyard_ssh_docker'
+const inventory = 'dockyard_ssh_inventory'
 
 export async function verifySshSharing(page, { pid, ipc, screenshot }) {
   const ssh = name => page.getByTestId(`ssh-${name}`)
@@ -76,7 +77,7 @@ export async function verifySshSharing(page, { pid, ipc, screenshot }) {
     assert(!await share('ssh-paths').isChecked())
     await share('ssh-java').check()
     const basic = await start(page, pid, 'sshJava', test.port)
-    assert.deepEqual(basic.list, [targets, java])
+    assert.deepEqual(basic.list, [targets, java, inventory])
     assert(basic.tools.every(tool => tool.annotations.readOnlyHint && !tool.annotations.destructiveHint))
     assert.deepEqual(await check(basic, targets), {
       targets: [{ target: 's1', java: true, paths: false, docker: false }],
@@ -86,6 +87,10 @@ export async function verifySshSharing(page, { pid, ipc, screenshot }) {
     const result = await check(basic, java, { port: 8080 })
     assert.deepEqual(result.items, [{ pid: 3648, name: 'orders-api.jar', ports: [8080, 8443] }])
     assert.deepEqual(result.stats, { distinctPorts: 2 })
+    const overview = await check(basic, inventory, { port: 8080, limit: 1 })
+    assert.deepEqual(overview.java.items, result.items)
+    assert.equal(overview.target, 's1')
+    assert(!('docker' in overview))
     assert.equal((await check(basic, java, { query: '/srv/orders' })).total, 0)
     for (const args of [{ port: 0 }, { target: 's2' }, { paths: true }, { command: 'ls' }, { limit: 101 }]) {
       assert((await basic.call(java, args)).result.isError)
@@ -103,7 +108,7 @@ export async function verifySshSharing(page, { pid, ipc, screenshot }) {
     await compact('ssh-share-options-compact')
     await share('ports').check()
     const full = await start(page, pid, 'sshFull', test.port)
-    assert.deepEqual(full.list, ['dockyard_port', targets, java, docker])
+    assert.deepEqual(full.list, ['dockyard_port', targets, java, docker, inventory])
     const local = (await full.call('dockyard_port', { port: test.port })).result.structuredContent
     assert(local.owners.some(owner => owner.pid === process.pid))
     assert(full.token !== basic.token)
@@ -155,7 +160,7 @@ export async function verifySshSharing(page, { pid, ipc, screenshot }) {
     await connect(false)
     await share('ssh-docker').check()
     const onlyDocker = await start(page, pid, 'sshDocker', test.port)
-    assert.deepEqual(onlyDocker.list, [targets, docker])
+    assert.deepEqual(onlyDocker.list, [targets, docker, inventory])
     assert((await onlyDocker.call(java)).error)
     const saved = await ipc(page, 'load_state')
     for (const value of [test.credential, test.fingerprint, basic.token, full.token, onlyDocker.token, 'orders-api.jar', 'orders-db']) {

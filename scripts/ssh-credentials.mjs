@@ -19,6 +19,7 @@ export async function verifySshCredentials({ run, ipc, screenshot }) {
     const desktop = check => run(async (page, pid) => {
       await page.keyboard.press('Control+Shift+s')
       const field = name => page.getByTestId(`ssh-${name}`)
+      const server = id => field('server').and(page.locator(`[value="${id}"]`))
       await field('page').waitFor()
       const answer = action => promisify(execFile)('pwsh.exe', [
         '-NoProfile', '-NonInteractive', '-File', 'scripts/confirm-ssh-fixture.ps1',
@@ -44,7 +45,7 @@ export async function verifySshCredentials({ run, ipc, screenshot }) {
         assert.equal(await field('secret').count(), 0)
         assert.equal(await field('key-content').count(), 0)
       }
-      await check({ page, field, answer, fill, connect })
+      await check({ page, field, server, answer, fill, connect })
     })
 
     await desktop(async ({ page, field, fill, connect }) => {
@@ -77,22 +78,22 @@ export async function verifySshCredentials({ run, ipc, screenshot }) {
     })
     assert.equal(test.signed, 2)
     assert.equal(test.reads, 3)
-    await desktop(async ({ page, field, answer, fill, connect }) => {
+    await desktop(async ({ page, field, server, answer, fill, connect }) => {
       await field('stored').waitFor()
-      assert.equal(await field('server').inputValue(), ids.inline)
+      assert.equal(await server(ids.inline).getAttribute('aria-current'), 'true')
       assert.equal(test.reads, 3)
       await screenshot(page, 'ssh-remembered')
       const original = page.viewportSize()
       await page.setViewportSize({ width: 850, height: 590 })
-      assert(await field('page').evaluate(node => node.scrollWidth <= node.clientWidth + 1))
+      assert(await field('page').locator('.ssh-content').evaluate(node => node.scrollWidth <= node.clientWidth + 1))
       await screenshot(page, 'ssh-remembered-compact')
       await page.setViewportSize(original ?? { width: 1360, height: 870 })
       await connect('inline-reuse')
-      await field('server').selectOption(ids.key)
+      await server(ids.key).click()
       await field('stored').waitFor()
       await connect('key')
       assert.equal(test.signed, 4)
-      await field('server').selectOption(ids.login)
+      await server(ids.login).click()
       await field('stored').waitFor()
       await field('user').fill('different-user')
       assert.equal(await field('stored').count(), 0)
@@ -118,7 +119,7 @@ export async function verifySshCredentials({ run, ipc, screenshot }) {
       assert(replaced && replaced !== originalId)
       await connect()
       for (const id of [ids.login, ids.inline, ids.key]) {
-        await field('server').selectOption(id)
+        await server(id).click()
         await field('stored').waitFor()
         await Promise.all([field('erase').click(), answer('erase')])
         await page.getByText('已忘记凭据。', { exact: true }).waitFor()
@@ -126,9 +127,9 @@ export async function verifySshCredentials({ run, ipc, screenshot }) {
       }
       await Promise.all([field('forget').click(), answer('forget')])
     })
-    await desktop(async ({ field }) => {
+    await desktop(async ({ field, server }) => {
       for (const id of Object.values(ids)) {
-        await field('server').selectOption(id)
+        await server(id).click()
         assert.equal(await field('stored').count(), 0)
         assert(await field('secret').evaluate(node => !node.value))
         assert(!(await field('remember').isChecked()))

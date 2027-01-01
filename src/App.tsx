@@ -5,7 +5,7 @@ import { listen } from '@tauri-apps/api/event'
 import { confirmAction, desktop, failure } from './bridge'
 import { addPaths, current, favoriteTool, flush, focusItem, get, hasActiveTasks, hydrate, navigate, openPortRequest, openTool, palette, refresh, set, snapshot, update, useStore } from './store'
 import { startUpdater } from './updater'
-import { pageKeys, requiresProject } from './model'
+import { pageKeys, requiresProject, supportsProjectSidebar } from './model'
 import { addProject, AddDialog, ProjectRequired, Projects } from './Projects'
 import { Actions, Dashboard, Welcome } from './Dashboard'
 import { SaveDialog, Snapshots } from './Snapshots'
@@ -192,7 +192,7 @@ export default function App() {
   }, [toolsOpen])
   const toolbox = useMemo(() => <Toolbox active={toolsOpen && toolsVisible} openId={tool} onSelect={openTool}
     favorites={data.favorites} onFavorite={favoriteTool} />, [toolsOpen, toolsVisible, tool, data.favorites])
-  const left = layout.projects ? Math.min(layout.left, width * .25) : 0
+  const left = layout.projects && supportsProjectSidebar(page) ? Math.min(layout.left, width * .25) : 0
   const right = layout.actions && page === 'home' && project && width > 1010 ? Math.min(layout.right, width - left - 550) : 0
   const fallback = <div className="dy-hint">正在打开…</div>
   return <div className="dy-shell">

@@ -32,7 +32,7 @@ function Connected({ execution, selected = true, match, versionError = '', autom
 describe('Kubernetes 工作区', () => {
   it('无项目时可独立配置，首次渲染不连接、不发布会话', () => {
     const markup = renderToStaticMarkup(<Kubernetes active />)
-    for (const id of ['page', 'exe', 'config', 'connect', 'add', 'tab', 'rename', 'remove', 'preselect']) {
+    for (const id of ['page', 'connection-list', 'exe', 'config', 'connect', 'add', 'tab', 'rename', 'remove', 'preselect']) {
       expect(markup).toContain(`data-testid="kube-${id}"`)
     }
     expect(markup.match(/data-testid="kube-tab"/g)).toHaveLength(1)
@@ -77,6 +77,10 @@ describe('Kubernetes 工作区', () => {
     expect(markup).toMatch(/id="kube-tab-second"[^>]*aria-selected="true"/)
     expect(markup).toContain('主集群')
     expect(markup).toContain('备用集群')
+    expect(markup).toContain('dev / apps')
+    expect(markup).toContain('qa / apps')
+    expect(markup).toContain('aria-orientation="vertical"')
+    expect(markup).toContain('0 个在线')
     expect(markup.match(/data-testid="kube-connect"/g)).toHaveLength(1)
     expect(markup).not.toContain('D:/first/config')
     expect(markup).toContain('D:/second/config')

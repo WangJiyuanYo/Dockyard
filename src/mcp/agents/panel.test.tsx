@@ -48,7 +48,8 @@ function controller() {
 
 function render(patch: Partial<Parameters<typeof Agents>[0]> = {}) {
   return renderToStaticMarkup(<Agents {...controller()} agents={[first, second]} sharingBusy={false}
-    openShare={vi.fn()} {...patch} />)
+    authorization={{ project: '当前工程', env: 'Dev', choices: [], kube: [], published: null, busy: false,
+      error: '', start: vi.fn(), stop: vi.fn(), authorize: vi.fn() }} {...patch} />)
 }
 
 describe('常驻 Agent 面板', () => {
@@ -108,8 +109,9 @@ describe('常驻 Agent 面板', () => {
 
   it('临时权限需逐项满足条件，接入后可撤销并查看工具和调用记录', () => {
     const sharedTools = ['dockyard_ssh_java']
-    expect(render()).toContain('开启临时共享')
-    expect(render()).toMatch(/data-testid="agent-link"[^>]*disabled/)
+    expect(render()).toMatch(/data-testid="agent-grant"(?![^>]*disabled)/)
+    expect(render()).not.toContain('data-testid="agent-link"')
+    expect(render({ selectedId: second.id })).toMatch(/data-testid="agent-grant"[^>]*disabled/)
     expect(render({ sharedTools, selectedId: second.id })).toMatch(/data-testid="agent-link"[^>]*disabled/)
     expect(render({ sharedTools, sharingBusy: true })).toMatch(/data-testid="agent-link"[^>]*disabled/)
     const ready = render({ sharedTools })

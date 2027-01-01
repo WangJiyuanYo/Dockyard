@@ -63,11 +63,11 @@ Windows 开发工作台。打开项目后，把当前任务、下一步、文件
 
 1. 按 `Ctrl+3`，选择「常驻 Agent」，输入名称并勾选允许读取的项目。默认从固定端口 `18643` 开始，可另外允许查询本机端口。
 2. 保留「随 Dockyard 启动」，保存并核对系统授权窗口。点「复制配置」，在可信客户端配置 Streamable HTTP。复制的内容含完整令牌，请放在客户端的安全存储中。
-3. 让客户端调用 `dockyard_projects`，再把返回的 `id` 作为 `projectId` 传给 `dockyard_workspace`。切换工作台项目不影响已授权的查询。状态栏可直接返回管理页。
+3. 让客户端调用 `dockyard_context`，一次查到已授权项目和工具目标。查看 Git 摘要时，把项目 `id` 作为 `projectId` 传给 `dockyard_workspace`。状态栏可直接返回管理页。
 4. 点击「收起到托盘」即可隐藏窗口并保持服务运行。单击托盘图标或再次启动 Dockyard 可恢复窗口。关闭主窗口或选择「退出并停止 MCP」会停止所有监听。下次启动自动恢复已启用项。
 5. 每个 Agent 有独立的端口、令牌和项目白名单。停止、重置令牌或删除只影响选定的 Agent。
 
-SSH、Kubernetes、已保存的 HTTP 请求和其他 MCP 服务按当前工作区授权。先在「对外共享」勾选服务器、集群或请求，再选中常驻 Agent，点击「接入本次共享」。详细步骤与权限见 [MCP-SERVER.md](MCP-SERVER.md)。
+在「常驻 Agent」点击「授权工具」，勾选 SSH、Kubernetes、已保存的 HTTP 请求或其他 MCP 服务。确认后沿用现有端口和令牌，客户端刷新工具列表即可调用。详细步骤与权限见 [MCP-SERVER.md](MCP-SERVER.md)。
 
 ## 0.8.2 SSH 服务器与 MCP 查询
 
@@ -88,7 +88,7 @@ SSH 只读检查使用内置 Rust 客户端，Windows 无需另装 SSH 工具。
 5. 点击 Kubernetes 页的「MCP 共享」，或按 `Ctrl+3` 打开「MCP 中心」并选择「对外共享」。勾选已成功查询 Pods 的目标，逐个决定是否开放「诊断」「集群级读取」「变更」。三项默认关闭，基础查询只列出授权目标和各自命名空间内的 Pods、Deployments、Services。授权不改变 Kubernetes RBAC。
 6. 点击「开启共享」并确认范围，仅把配置交给本机可信客户端。先调用 `dockyard_kube_targets` 取得本次目标 ID。多目标操作必须指定 `target`，重启和扩缩容即使只有一个目标也必须指定。每次变更都要在原生窗口确认，生产环境或带生产标记的目标还需再次确认，缩至零副本会显示警告。
 
-切换标签不改变授权。**任一已授权目标断开、改变 Context 或切换命名空间，都会撤销整次 MCP 共享**，包括同次授权的其他工具。再次开启后需更新凭据并重新查询目标 ID。日志和描述虽会尽力过滤，仍可能含敏感信息。全部 11 个 Kubernetes 工具的调用示例见 [MCP-SERVER.md](MCP-SERVER.md)。
+切换标签不改变授权。**任一已授权目标断开、改变 Context 或切换命名空间，都会撤销整次 MCP 共享**，包括同次授权的其他工具。再次开启临时共享后需更新凭据并重新查询目标 ID。日志和描述虽会尽力过滤，仍可能含敏感信息。Kubernetes 工具的调用示例见 [MCP-SERVER.md](MCP-SERVER.md)。
 
 ### kubectl 与本机工具
 
@@ -125,7 +125,7 @@ SSH 只读检查使用内置 Rust 客户端，Windows 无需另装 SSH 工具。
 | `Ctrl+Shift+L` | 私密空间。文本页内 `Ctrl+Enter` 生成预览、脱敏选区或请求还原 |
 | `Ctrl O`、`Ctrl S` | 添加项目、手动保存现场。HTTP 页内 `Ctrl S` 保存当前请求或环境设置 |
 | `Ctrl Enter` | 在 HTTP 页发送当前请求 |
-| `Ctrl B`、`Ctrl Shift B` | 切换项目栏、工作台快捷栏 |
+| `Ctrl B`、`Ctrl Shift B` | 切换项目栏、工作台快捷栏。SSH 和 Kubernetes 自动隐藏项目栏，可从标题栏切换项目 |
 | `Ctrl J`、`Ctrl Enter` | 切换运行面板，在命令编辑器中请求运行 |
 | `Ctrl ,` | 应用及项目设置 |
 
@@ -186,7 +186,7 @@ node scripts/measure.mjs
 
 测试构建用 `dev.dockyard.workbench.qa` 和独立的 SQLite 文件，测试会重置该标识下的项目数据。不要用测试版保存工作。桌面脚本在临时回环端口连接此测试进程的 WebView2，检查项目、现场、Git、工具、命令、端口联动、HTTP 往返、编排、布局和重启持久化。传入 `--dialogs` 会操作原生授权窗口，另行验证临时进程、MCP 及 Kubernetes 连接。后者需要放置 `release/tools/kubectl.exe`，缺失时明确跳过 UI22。截图和 `desktop-results.json` 写到 `qa-output`。`measure.mjs` 单独启动无调试连接的测试程序，稳定后采样 10 秒。
 
-`npm run test:versions` 在同一个 QA 构建上额外验证跨集群自动下载和缓存复用。`npm run test:operations` 验证双集群同时在线、MCP 权限隔离、11 个工具的实际调用、原生变更确认和令牌撤销。两个专项串行运行，均使用临时匿名回环集群，首次匹配客户端需要连接官方发布站。准备步骤和独立的 Rust 下载测试见 `TESTING.md`。
+`npm run test:versions` 在同一个 QA 构建上额外验证跨集群自动下载和缓存复用。`npm run test:operations` 验证双集群同时在线、MCP 权限隔离、12 个 Kubernetes 工具的实际调用、原生变更确认和令牌撤销。两个专项串行运行，均使用临时匿名回环集群，首次匹配客户端需要连接官方发布站。准备步骤和独立的 Rust 下载测试见 `TESTING.md`。
 
 ### 正式安装包
 
@@ -214,7 +214,7 @@ npm run tauri -- build --bundles nsis --ci
 | `ARCHITECTURE.md` | 持久化、IPC、模块边界和扩展方式 |
 | `PRIVACY.md` | 私密凭据、脱敏、还原与剪贴板的安全边界 |
 | `MCP.md` | 服务配置、真实连接测试、授权和重连 |
-| `MCP-SERVER.md` | 常驻 Agent、本机临时共享、逐目标授权、11 个 Kubernetes 工具示例与撤销 |
+| `MCP-SERVER.md` | 常驻 Agent、本机临时共享、逐目标授权、工具调用示例与撤销 |
 | `KUBERNETES.md` | 多 Context、多文件连接、逐连接版本匹配、命令清单及变更确认 |
 | `SSH.md` | 密码与私钥登录、主机指纹、远程 Java 和 Docker 清单及 MCP 授权 |
 | `RUNNER.md` | 命令模板、执行与日志生命周期 |

@@ -72,7 +72,7 @@ describe('SSH 工作区页面', () => {
     expect(input).toContain('type="password"')
     expect(input).toContain('autoComplete="off"')
     expect(input).not.toContain('value=')
-    for (const id of ['key-path', 'disconnect', 'refresh', 'java', 'docker', 'warning', 'fingerprint', 'share']) {
+    for (const id of ['key-path', 'disconnect', 'refresh', 'java', 'docker', 'warning', 'fingerprint', 'share', 'server-list']) {
       expect(html).not.toContain(`data-testid="ssh-${id}"`)
     }
     expect(renderToStaticMarkup(<SshWorkspace active={false} />)).not.toContain('ssh-secret')
@@ -92,11 +92,14 @@ describe('SSH 工作区页面', () => {
     expect(html).toContain('服务器一')
     expect(html).toContain('服务器二')
     expect(html).toContain('value="two.test"')
-    expect(html).not.toContain('one.test')
+    expect(html).toContain('tester@one.test:2222')
+    expect(html).not.toContain('value="one.test"')
+    expect(html).toMatch(/data-testid="ssh-server" value="two" aria-current="true"/)
     expect(html).toContain('value="C:/keys/file"')
     expect(html).toContain('私钥口令（可选）')
     expect(html).toContain('未连接')
-    for (const id of ['key-path', 'browse', 'name', 'server', 'save', 'add', 'delete']) {
+    expect(html.match(/data-testid="ssh-server"/g)).toHaveLength(2)
+    for (const id of ['key-path', 'browse', 'name', 'server-list', 'save', 'add', 'delete']) {
       expect(html.match(new RegExp(`data-testid="ssh-${id}"`, 'g'))).toHaveLength(1)
     }
     const local = renderToStaticMarkup(<SshWorkspace project={{ ...project, env: 'Local' }} active />)

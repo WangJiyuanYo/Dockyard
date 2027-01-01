@@ -53,13 +53,15 @@ function Connections({ ssh, kube, busy, choices, openServices }: ShareProps) {
   </div>
 }
 
-function Setup(props: ShareProps) {
-  const { project, env, kube, ssh, choices, busy, start } = props
-  const [draft, setDraft] = useState(() => initialDraft(project, ssh))
+export function Setup(props: ShareProps & { agent?: string; cancel?: () => void }) {
+  const { project, env, kube, ssh, choices, busy, start, agent, cancel } = props
+  const [draft, setDraft] = useState(() => initialDraft(agent ? '' : project, ssh))
   const [query, setQuery] = useState('')
   const change = (patch: Partial<Draft>) => setDraft(previous => ({ ...previous, ...patch }))
   useEffect(() => setDraft(previous => retainVerified(previous, kube)), [kube])
-  const { workspace, grants, selected, tools, count, invalidPort, error, options } = prepareShare(draft, props)
+  const { workspace, grants, selected, tools, count, invalidPort, error, options } = prepareShare(
+    agent ? { ...draft, ports: false, workspace: false, port: '0' } : draft, props,
+  )
   const atLimit = tools.length >= maxUpstreamTools
   const visible = searchChoices(choices, query)
   const toggle = (key: string, checked: boolean) => {
@@ -73,22 +75,23 @@ function Setup(props: ShareProps) {
     <header className="share-bar row mh-wrap">
       <div className="share-status" role="status">
         <div className="row mh-wrap">
-          <h2 className="row"><span className="mh-dot" />共享未开启</h2>
-          <small>仅限本机 <code>127.0.0.1</code></small>
+          <h2 className="row">{agent ? '选择工具' : <><span className="mh-dot" />共享未开启</>}</h2>
+          <small>{agent || <>仅限本机 <code>127.0.0.1</code></>}</small>
         </div>
         <small>{count ? `已选 ${count} 个工具 · 开启前需确认` : '选择要共享的内容'}</small>
       </div>
-      <div className="share-listen">
+      {!agent && <div className="share-listen">
         <label className="row">监听端口
           <input type="number" inputMode="numeric" min={0} max={maxSharePort} step={1} autoComplete="off"
             data-testid="share-port" aria-describedby="share-port-hint" aria-invalid={invalidPort} value={draft.port} disabled={busy}
             onChange={event => change({ port: event.target.value })} />
         </label>
         <small id="share-port-hint">{minSharePort}–{maxSharePort} · 0 自动分配</small>
-      </div>
-      <button type="button" className="primary" data-testid="share-start" disabled={busy || !options}
+      </div>}
+      {cancel && <button type="button" disabled={busy} onClick={cancel}>取消</button>}
+      <button type="button" className="primary" data-testid={agent ? 'agent-grant-save' : 'share-start'} disabled={busy || !options}
         onClick={() => options && start(options)}>
-        {busy ? <LoaderCircle className="mh-spin" /> : <Play />}开启共享
+        {busy ? <LoaderCircle className="mh-spin" /> : <Play />}{agent ? '授权所选工具' : '开启共享'}
       </button>
     </header>
     <ShareError message={error || publicText(props.error)} />
@@ -97,7 +100,7 @@ function Setup(props: ShareProps) {
     <KubeOptions targets={kube} selected={draft.kube} grants={grants} busy={busy} change={kube => change({ kube })} />
     {props.httpChoices && <HttpOptions choices={props.httpChoices} selected={draft.http} busy={busy} change={http => change({ http })} />}
     <div className="share-columns">
-      <section>
+      {!agent && <section>
         <h3 className="row"><Boxes />本机信息<small>只读</small></h3>
         <Scope testId="share-workspace" label="项目摘要" name="dockyard_workspace"
           source={project.trim() ? [project, env].filter(Boolean).join(' · ') : '选择项目后可用'}
@@ -108,7 +111,7 @@ function Setup(props: ShareProps) {
           disabled={busy} checked={draft.ports} change={ports => change({ ports })}>
           按端口查询协议、地址、PID 和进程名
         </Scope>
-      </section>
+      </section>}
       {choices.length ? <section data-testid="share-tools">
         <h3 className="row mh-wrap"><Wrench />上游工具<small>已选 {tools.length} / {choices.length} · 最多 {maxUpstreamTools} 个</small></h3>
         <p className="muted">每次调用都需在系统窗口确认。</p>

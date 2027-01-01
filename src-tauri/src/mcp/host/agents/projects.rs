@@ -51,6 +51,7 @@ pub(super) struct Grant {
 struct Index {
     current: Option<Uuid>,
     items: HashMap<Uuid, Project>,
+    scope: CancellationToken,
 }
 
 #[derive(Clone, Default)]
@@ -87,6 +88,7 @@ impl Directory {
         let mut items = HashMap::new();
         for project in projects {
             if items.insert(project.id, project).is_some() {
+                index.scope.cancel();
                 *index = Index::default();
                 return Err("项目 ID 重复，已暂停项目访问".into());
             }
@@ -97,7 +99,12 @@ impl Directory {
             .and_then(|id| index.items.get(&id))
             .map(active)
             != current.and_then(|id| items.get(&id)).map(active);
-        *index = Index { current, items };
+        if changed {
+            index.scope.cancel();
+            index.scope = CancellationToken::new();
+        }
+        index.current = current;
+        index.items = items;
         Ok(changed)
     }
 
@@ -159,8 +166,14 @@ pub(in crate::mcp::host) struct Link {
 }
 
 struct Binding {
-    tools: Weak<Vec<Entry>>,
+    tools: Option<BoundTools>,
+    scope: Option<Uuid>,
     cancel: CancellationToken,
+}
+
+enum BoundTools {
+    Shared(Weak<Vec<Entry>>),
+    Direct(Arc<Vec<Entry>>),
 }
 
 impl Drop for Binding {
@@ -190,9 +203,63 @@ impl Access {
 
     pub(super) fn bind(&self, link: Option<Link>) {
         *self.binding.lock().unwrap_or_else(|err| err.into_inner()) = link.map(|link| Binding {
-            tools: Arc::downgrade(&link.tools),
+            tools: Some(BoundTools::Shared(Arc::downgrade(&link.tools))),
+            scope: None,
             cancel: link.cancel,
         });
+    }
+
+    pub(super) fn reserve(
+        &self,
+        scope: Uuid,
+        project: Uuid,
+        environment: &str,
+    ) -> Outcome<CancellationToken> {
+        let index = self.directory.0.read().map_err(|_| DENIED)?;
+        let authorized = self.grants.iter().any(|grant| {
+            grant.id == project
+                && Some(project) == index.current
+                && index
+                    .authorized(grant)
+                    .is_some_and(|item| item.env == environment)
+        });
+        if !authorized {
+            return Err(DENIED.into());
+        }
+        let mut binding = self.binding.lock().map_err(|_| DENIED)?;
+        if binding
+            .as_ref()
+            .is_some_and(|item| !item.cancel.is_cancelled())
+        {
+            return Err("请先撤销当前工具授权".into());
+        }
+        let cancel = index.scope.child_token();
+        *binding = Some(Binding {
+            tools: None,
+            scope: Some(scope),
+            cancel: cancel.clone(),
+        });
+        Ok(cancel)
+    }
+
+    pub(super) fn authorize(&self, scope: Uuid, tools: Vec<Entry>) -> Outcome<()> {
+        let mut binding = self.binding.lock().map_err(|_| DENIED)?;
+        let item = binding
+            .as_mut()
+            .filter(|item| item.scope == Some(scope) && !item.cancel.is_cancelled())
+            .ok_or("授权范围已变化，请重新选择")?;
+        item.tools = Some(BoundTools::Direct(Arc::new(tools)));
+        Ok(())
+    }
+
+    pub(super) fn revoke(&self, scope: Uuid) {
+        let mut binding = self.binding.lock().unwrap_or_else(|err| err.into_inner());
+        if binding
+            .as_ref()
+            .is_some_and(|item| item.scope == Some(scope))
+        {
+            *binding = None;
+        }
     }
 
     pub(in crate::mcp::host) fn linked(&self) -> Option<Link> {
@@ -200,15 +267,19 @@ impl Access {
         let live = binding
             .as_ref()
             .filter(|live| !live.cancel.is_cancelled())?;
+        let tools = match live.tools.as_ref()? {
+            BoundTools::Shared(tools) => tools.upgrade()?,
+            BoundTools::Direct(tools) => tools.clone(),
+        };
         Some(Link {
-            tools: live.tools.upgrade()?,
+            tools,
             cancel: live.cancel.clone(),
         })
     }
 
-    pub(in crate::mcp::host) fn list(&self) -> Outcome<CallToolResult> {
+    pub(in crate::mcp::host) fn projects(&self) -> Outcome<Vec<Value>> {
         let index = self.directory.0.read().map_err(|_| DENIED)?;
-        let projects: Vec<_> = self
+        Ok(self
             .grants
             .iter()
             .filter_map(|grant| {
@@ -218,8 +289,13 @@ impl Access {
                 "active":index.current == Some(project.id)}),
                 )
             })
-            .collect();
-        Ok(CallToolResult::structured(json!({"projects":projects})))
+            .collect())
+    }
+
+    pub(in crate::mcp::host) fn list(&self) -> Outcome<CallToolResult> {
+        Ok(CallToolResult::structured(
+            json!({"projects":self.projects()?}),
+        ))
     }
 
     pub(in crate::mcp::host) async fn summary(
@@ -264,6 +340,12 @@ impl Access {
 
 pub(super) fn tools(ports: bool) -> Vec<Entry> {
     let mut tools = vec![
+        Entry::read_only(
+            "dockyard_context",
+            "列出已授权项目、SSH、Kubernetes 和 HTTP 目标及权限。首次查询优先使用。",
+            json!({"type":"object","properties":{},"additionalProperties":false}),
+            Source::Context,
+        ),
         Entry::read_only(
             "dockyard_projects",
             "列出已授权的项目 ID、名称、环境和选中状态",

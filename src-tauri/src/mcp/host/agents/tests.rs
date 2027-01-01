@@ -56,6 +56,47 @@ fn setup(path: &Path, port: u16) -> (Directory, Saved) {
 }
 
 #[test]
+fn direct_grants_are_isolated_and_revoked_on_scope_change() {
+    let root = tempfile::tempdir().unwrap();
+    let (directory, saved) = setup(root.path(), 18643);
+    let id = saved.projects[0].id;
+    let first = Access::new(saved.projects.clone(), directory.clone());
+    let second = Access::new(saved.projects.clone(), directory.clone());
+    let scope = Uuid::new_v4();
+    let tools = || vec![catalog::Entry::port()];
+    assert!(first.reserve(scope, Uuid::new_v4(), "Test").is_err());
+    assert!(first.reserve(scope, id, "Production").is_err());
+    let pending = first.reserve(scope, id, "Test").unwrap();
+    assert!(first.linked().is_none());
+    assert!(first.reserve(Uuid::new_v4(), id, "Test").is_err());
+    first.revoke(Uuid::new_v4());
+    assert!(!pending.is_cancelled());
+    first.authorize(scope, tools()).unwrap();
+    assert!(first.linked().is_some());
+    assert!(second.linked().is_none());
+    directory
+        .replace(Some(id), vec![project(id, root.path())])
+        .unwrap();
+    assert!(!pending.is_cancelled());
+    directory
+        .replace(None, vec![project(id, root.path())])
+        .unwrap();
+    assert!(pending.is_cancelled());
+    assert!(first.linked().is_none());
+    assert!(first.authorize(scope, tools()).is_err());
+    directory
+        .replace(Some(id), vec![project(id, root.path())])
+        .unwrap();
+    let replacement = Uuid::new_v4();
+    let pending = first.reserve(replacement, id, "Test").unwrap();
+    first.revoke(scope);
+    assert!(!pending.is_cancelled());
+    first.revoke(replacement);
+    assert!(pending.is_cancelled());
+    assert!(first.authorize(replacement, tools()).is_err());
+}
+
+#[test]
 fn rejects_unscoped_spoofed_and_duplicate_grants() {
     let root = tempfile::tempdir().unwrap();
     let (directory, saved) = setup(root.path(), 18643);
@@ -161,6 +202,10 @@ fn free_port() -> u16 {
 }
 
 async fn tools(port: u16, token: &str) -> (StatusCode, Value) {
+    rpc(port, token, "tools/list", json!({})).await
+}
+
+async fn rpc(port: u16, token: &str, method: &str, params: Value) -> (StatusCode, Value) {
     let response = Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(5))
@@ -169,7 +214,7 @@ async fn tools(port: u16, token: &str) -> (StatusCode, Value) {
         .post(format!("http://127.0.0.1:{port}/mcp"))
         .header("accept", "application/json, text/event-stream")
         .bearer_auth(token)
-        .json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}))
+        .json(&json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}))
         .send()
         .await
         .unwrap();
@@ -281,6 +326,23 @@ async fn linked_kube_and_http_catalog_excludes_port_and_expires_without_stopping
     assert!(response.contains("dockyard_kube_targets"));
     assert!(response.contains("dockyard_http_requests") && response.contains("dockyard_http_call"));
     assert!(!response.contains("dockyard_port") && !response.contains("dockyard_kube_scale"));
+    let context = || {
+        rpc(
+            port,
+            &saved.token,
+            "tools/call",
+            json!({"name":"dockyard_context","arguments":{}}),
+        )
+    };
+    let (_, response) = context().await;
+    let data = &response["result"]["structuredContent"];
+    assert_eq!(data["ports"], false);
+    assert_eq!(data["kubernetes"][0]["id"], "k1");
+    assert_eq!(
+        data["http"],
+        json!([{"target":"h1","name":"QA 健康检查","method":"GET","includeBody":false}])
+    );
+    assert!(!data.to_string().contains("9000"));
     let child = access.linked().unwrap().cancel;
     access.bind(None);
     assert!(child.is_cancelled() && !parent.is_cancelled());
@@ -289,4 +351,8 @@ async fn linked_kube_and_http_catalog_excludes_port_and_expires_without_stopping
     let response = tools(port, &saved.token).await.1.to_string();
     assert!(response.contains("dockyard_projects") && !response.contains("dockyard_kube"));
     assert!(!response.contains("dockyard_http"));
+    let (_, response) = context().await;
+    let data = response["result"]["structuredContent"].as_object().unwrap();
+    assert_eq!(data.len(), 2);
+    assert_eq!(data["projects"][0]["id"], json!(saved.projects[0].id));
 }

@@ -1,12 +1,19 @@
+import { useState } from 'react'
 import {
-  ArrowUpRight, CircleStop, Copy, History, KeyRound, Link2, Pencil, Play, RotateCw, Trash2, Unlink, Wrench,
+  CircleStop, Copy, History, KeyRound, Link2, Pencil, Play, RotateCw, Trash2, Unlink, Wrench,
 } from 'lucide-react'
-import { publicText } from '../share/model'
+import { describeError } from '../config'
+import { Setup } from '../share'
+import { publicText, type Options, type ShareProps } from '../share/model'
 import { editDraft, linkOptions, type Agent, type AgentProject } from './model'
 import type { useAgents } from './useAgents'
 
-export type Sharing = { sharedTools?: string[]; sharingBusy: boolean; openShare: () => void }
-type Props = Sharing & Pick<ReturnType<typeof useAgents>, 'busy' | 'edit' | 'act' | 'copyClient'> & {
+export type Sharing = {
+  sharedTools?: string[]
+  sharingBusy: boolean
+  authorization: ShareProps & { authorize: (id: string, options: Options) => Promise<void> }
+}
+type Props = Sharing & Pick<ReturnType<typeof useAgents>, 'busy' | 'edit' | 'act' | 'copyClient' | 'refresh'> & {
   agent: Agent
   projects: AgentProject[]
   current?: AgentProject
@@ -35,10 +42,27 @@ function Calls({ calls }: Pick<Agent, 'calls'>) {
 }
 
 export default function AgentDetails(props: Props) {
-  const { agent, projects, current, sharedTools, sharingBusy, openShare, busy, edit, act, copyClient } = props
+  const { agent, projects, current, sharedTools, sharingBusy, authorization, busy, edit, act, copyClient, refresh } = props
   const { id, name, enabled, running, linked, error } = agent
   const allowed = projects.filter(project => agent.projectIds.includes(project.id))
-  const { reason, tools } = linkOptions(agent, current, sharedTools)
+  const { reason } = linkOptions(agent, current, sharedTools)
+  const [selecting, select] = useState(false)
+  const [granting, setGranting] = useState(false)
+  const [grantError, setGrantError] = useState('')
+  const canGrant = running && !!current && agent.projectIds.includes(current.id)
+  const grant = async (options: Options) => {
+    setGranting(true)
+    setGrantError('')
+    try {
+      await authorization.authorize(id, options)
+      await refresh()
+      select(false)
+    } catch (error) {
+      setGrantError(describeError(error))
+    } finally {
+      setGranting(false)
+    }
+  }
   return <div className="agent-details">
     <header>
       <div className="agent-actions row mh-wrap">
@@ -81,23 +105,32 @@ export default function AgentDetails(props: Props) {
     </section>
     <section>
       <div className="agent-actions row mh-wrap">
-        <h3 className="grow">临时授权</h3>
-        <button className="accent" data-testid="agent-open-share" disabled={busy || sharingBusy} onClick={openShare}>
-          {sharedTools ? '查看共享' : '开启临时共享'}<ArrowUpRight /></button>
+        <h3 className="grow">工具授权</h3>
         {linked ? <button className="outline" data-testid="agent-unlink" disabled={busy}
-          onClick={() => act(id, 'unlink')}><Unlink />撤销接入</button>
-          : <button className="outline" data-testid="agent-link" disabled={busy || sharingBusy || !!reason}
+          onClick={() => act(id, 'unlink')}><Unlink />撤销授权</button> : <>
+          {!selecting && <button className="accent" data-testid="agent-grant" disabled={busy || !canGrant}
+            onClick={() => { setGrantError(''); select(true) }}><Wrench />授权工具</button>}
+          {!!sharedTools && !selecting && <button className="outline" data-testid="agent-link" disabled={busy || sharingBusy || !!reason}
             onClick={() => act(id, 'link')}><Link2 />接入本次共享</button>}
+        </>}
       </div>
       <small>{current && `${current.name} · ${current.env} · `}
-        {linked ? '已接入，停止共享时自动撤销' : reason || `可临时接入 ${tools.length} 个工具`}</small>
-      {!linked && <small>可接入本次共享的 SSH、Kubernetes、HTTP 和上游工具。</small>}
+        {linked ? '已授权 · 切换项目或环境后撤销'
+          : !running ? '启动 Agent 后可授权'
+          : !canGrant ? '当前项目未加入白名单'
+          : 'SSH、Kubernetes、HTTP 和上游工具'}</small>
+      {selecting && !linked && canGrant && <div className="mh-share agent-grant-setup">
+        <div className="share-content"><Setup {...authorization} agent={name} busy={busy || granting} error={grantError} start={grant}
+          cancel={() => select(false)} />
+        </div>
+      </div>}
     </section>
     <section>
       <h3 className="row"><Wrench />工具列表<small>{agent.tools.length}</small></h3>
       <div className="agent-tags row mh-wrap" data-testid="agent-tools">
         {agent.tools.map(tool => <code key={tool} className="mh-tag">
-          {linked && tools.includes(tool) && <span className="accent">临时 · </span>}{publicText(tool)}</code>)}
+          {linked && /^(dockyard_ssh_|dockyard_kube_|dockyard_http_|upstream_)/.test(tool)
+            && <span className="accent">临时 · </span>}{publicText(tool)}</code>)}
         {!agent.tools.length && <small>暂无可用工具</small>}
       </div>
     </section>

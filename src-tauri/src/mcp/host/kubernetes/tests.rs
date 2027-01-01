@@ -31,7 +31,7 @@ async fn untrusted_ipc_cannot_provide_metadata_or_duplicate_a_session() {
     }
     assert!(entries(&kube, &[parse(grant()), parse(grant())]).is_err());
     let catalog = entries(&kube, &[parse(grant())]).unwrap();
-    assert_eq!(catalog.len(), 2);
+    assert_eq!(catalog.len(), 3);
     assert_eq!(catalog[0].tool.name, "dockyard_kube_get");
     let Source::Kubernetes(route) = &catalog[0].source else {
         panic!()
@@ -92,7 +92,7 @@ async fn multi_target_catalog_is_a_union_but_permissions_are_individual() {
         },
     ]);
     let catalog = schema::catalog(targets.clone());
-    assert_eq!(catalog.len(), 11);
+    assert_eq!(catalog.len(), 12);
     for entry in &catalog {
         let Source::Kubernetes(route) = &entry.source else {
             panic!()
@@ -112,7 +112,7 @@ async fn multi_target_catalog_is_a_union_but_permissions_are_individual() {
         assert!(route
             .select(json!({"target":"unknown"}).as_object().unwrap())
             .is_err());
-        let first_allowed = route.action == Action::Get;
+        let first_allowed = matches!(route.action, Action::Get | Action::Overview);
         assert_eq!(
             route
                 .select(json!({"target":"k1"}).as_object().unwrap())

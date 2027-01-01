@@ -221,6 +221,59 @@ export async function exercise(page, { step, screenshot, cancel, ipc }) {
     await handle.waitFor()
     assert(Math.abs((await handle.boundingBox()).x - box.x - 28) <= 2)
   })
+  await step('UI39 SSH、Kubernetes 和设置隐藏项目栏，返回后恢复布局', async () => {
+    const projects = page.locator('.dy-projects')
+    const navigation = page.locator('.dy-rail')
+    const toggle = page.getByTitle('项目栏 · Ctrl B', { exact: true })
+    const width = (await projects.boundingBox()).width
+    const viewport = page.viewportSize()
+    try {
+      await page.setViewportSize({ width: 850, height: 590 })
+      for (const [module, entry, view] of [
+        ['ssh', navigation.getByRole('button', { name: 'SSH 服务器', exact: true }), page.getByTestId('ssh-page')],
+        ['kube', navigation.getByRole('button', { name: 'Kubernetes', exact: true }), page.getByTestId('kube-page')],
+        ['settings', navigation.getByTitle('设置 · Ctrl ,', { exact: true }), page.locator('.dy-settings')],
+      ]) {
+        await entry.click()
+        await view.waitFor()
+        assert.equal(await projects.count(), 0)
+        assert.equal(await page.locator('.dy-resize.left').count(), 0)
+        assert.equal(await toggle.count(), 0)
+        const railBounds = await navigation.boundingBox()
+        const viewBounds = await view.boundingBox()
+        assert(Math.abs(viewBounds.x - railBounds.x - railBounds.width) <= 2)
+        assert(viewBounds.width >= 797)
+        assert(await view.evaluate(node => node.scrollWidth <= node.clientWidth + 1))
+        if (module === 'kube') {
+          const sidebar = await page.getByTestId('kube-connection-list').boundingBox()
+          const content = await view.locator('.connection-content').boundingBox()
+          assert(Math.abs(content.x - sidebar.x - sidebar.width) <= 2)
+        }
+        await page.getByTitle('切换项目', { exact: true }).click()
+        assert.equal(await page.locator('.dy-palette input').inputValue(), '@')
+        await page.keyboard.press('Escape')
+        await page.getByLabel('当前环境').waitFor()
+        await page.keyboard.press('Control+b')
+        assert.equal(await projects.count(), 0)
+        await screenshot(page, `${module}-workspace-wide`)
+      }
+    } finally {
+      await page.setViewportSize(viewport ?? { width: 1360, height: 870 })
+    }
+    await page.keyboard.press('Control+1')
+    await projects.waitFor()
+    assert(Math.abs((await projects.boundingBox()).width - width) <= 2)
+    await page.keyboard.press('Control+b')
+    await projects.waitFor({ state: 'detached' })
+    await page.keyboard.press('Control+Shift+s')
+    await page.getByTestId('ssh-page').waitFor()
+    await page.keyboard.press('Control+,')
+    await page.locator('.dy-settings').getByLabel('项目名称').waitFor()
+    await page.keyboard.press('Control+1')
+    assert.equal(await projects.count(), 0)
+    await page.keyboard.press('Control+b')
+    await projects.waitFor()
+  })
 }
 
 export async function verifyRestart(page, step) {

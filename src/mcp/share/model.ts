@@ -8,7 +8,7 @@ export function workspaceSummary(context: McpContext) {
   return { name, env, stack, branch, commit, changes }
 }
 
-const kubeBaseTools = ['dockyard_kube_get', 'dockyard_kube_targets']
+const kubeBaseTools = ['dockyard_kube_get', 'dockyard_kube_targets', 'dockyard_kube_overview']
 export const kubePermissions = [
   {
     key: 'diagnostics', label: '诊断', detail: '日志、资源详情、事件、镜像、发布状态和更多工作负载',
@@ -152,7 +152,7 @@ export function prepareShare(draft: Draft, { project, kube, ssh, sshTargets, cho
   })
   const http = (httpChoices ?? []).flatMap(choice => draft.http.has(choice.id)
     ? [{ ...choice, includeBody: draft.http.get(choice.id) === true }] : [])
-  const sshCount = selected.length ? 1 + Number(selected.some(item => item.java)) + Number(selected.some(item => item.docker)) : 0
+  const sshCount = selected.length ? 2 + Number(selected.some(item => item.java)) + Number(selected.some(item => item.docker)) : 0
   const count = Number(workspace) + Number(draft.ports) + kubeTools(grants).length + tools.length + sshCount + (http.length ? 2 : 0)
   const error = invalidPort ? `请使用 ${minSharePort}–${maxSharePort} 的整数端口，或填 0 自动分配。`
     : tools.length > maxUpstreamTools ? `每次最多共享 ${maxUpstreamTools} 个上游工具，请取消部分勾选。`

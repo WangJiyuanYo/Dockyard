@@ -6,7 +6,7 @@ import { findKubectl, assertPodQuery } from './kube-fixture.mjs'
 import { trustFixture } from './kube-desktop.mjs'
 import { setup, start } from './share-desktop.mjs'
 
-const names = ['get', 'targets', 'describe', 'logs', 'events', 'images', 'rollout_status', 'namespaces', 'nodes', 'restart', 'scale']
+const names = ['get', 'targets', 'overview', 'describe', 'logs', 'events', 'images', 'rollout_status', 'namespaces', 'nodes', 'restart', 'scale']
 const prefix = 'dockyard_kube_'
 
 async function change(test, pid, operation, call, approve) {
@@ -47,7 +47,7 @@ async function verifyRouting(client, test, label) {
     assert.equal(tool.annotations.readOnlyHint, !['restart', 'scale'].includes(name))
     if (name === 'targets') continue
     assert(tool.inputSchema.required.includes('target'))
-    assert.deepEqual(tool.inputSchema.properties.target.enum, name === 'get' ? ['k1', 'k2'] : ['k2'])
+    assert.deepEqual(tool.inputSchema.properties.target.enum, ['get', 'overview'].includes(name) ? ['k1', 'k2'] : ['k2'])
   }
   const read = async (name, args) => {
     const response = await client.call(prefix + name, args)
@@ -73,6 +73,7 @@ async function verifyRouting(client, test, label) {
     ['targets', { target: 'k2' }], ['get', { resource: 'pods' }], ['get', { target: 'unknown', resource: 'pods' }],
     ['get', { target: 'k2', resource: 'secrets' }], ['get', { target: 'k1', resource: 'jobs' }],
     ['get', { target: 'k1', resource: 'pods', namespace: 'staging' }],
+    ['overview', {}], ['overview', { target: 'k2', namespace: 'staging' }],
     ['logs', { target: 'k1', pod: legacy.podName }], ['nodes', { target: 'k1' }],
     ['logs', { pod: current.podName }], ['logs', { target: 'k2', pod: current.podName, tail: 2001 }],
     ['logs', { target: 'k2', pod: 'app -n staging' }], ['images', { target: 'k2', resource: 'pods', name: 'app', jsonpath: '*' }],
@@ -97,6 +98,8 @@ async function verifyRouting(client, test, label) {
     assert(result.output.includes(value), `${name} 缺少 ${value}`)
     return result.output
   }
+  const overview = await query('overview', {}, current.podName)
+  assert(overview.includes(current.deploymentName) && overview.includes(current.serviceName))
   await query('get', { resource: 'deployments' }, '2/2')
   await query('get', { resource: 'services' }, current.serviceName)
   await query('describe', { resource: 'pods', name: current.podName }, current.image)
@@ -168,11 +171,15 @@ export async function verifyOperations(page, { pid, ipc, screenshot, test }) {
   await field('tab').first().click()
   await field('output').filter({ hasText: legacy.podName }).waitFor()
   assert.equal(await field('env').innerText(), 'Test')
-  await field('tab').first().press('ArrowRight')
+  await field('tab').first().press('ArrowDown')
   await field('output').filter({ hasText: current.podName }).waitFor()
   assert.equal(test.requests.length, before)
+  const list = field('connection-list')
+  await field('connection-count').filter({ hasText: '2 个在线' }).waitFor()
+  assert.match(await list.getByTestId('kube-tab').last().innerText(), /已连接[\s\S]*生产/)
+  assert.equal(await field('tab').last().getAttribute('aria-selected'), 'true')
   await screenshot(page, 'kube-multiple')
-  await compact(field('page'), 'kube-multiple-compact')
+  await compact(field('page').locator('.connection-content'), 'kube-multiple-compact')
   await field('share').click()
   await share('page').waitFor()
   await setup(page, false, false, true)

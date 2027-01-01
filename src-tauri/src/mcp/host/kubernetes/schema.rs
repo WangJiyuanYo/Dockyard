@@ -5,6 +5,7 @@ pub(super) fn catalog(targets: Arc<Vec<Target>>) -> Vec<Entry> {
     [
         (Get, "get", "列出目标命名空间的资源。基础支持 pods、deployments、services，其余需诊断权限。"),
         (Targets, "targets", "列出本次授权的集群、命名空间、环境、版本和权限。多目标时必须使用返回的 id 指定 target。"),
+        (Overview, "overview", "一次查看目标命名空间的 Pod、Deployment 和 Service。"),
         (Describe, "describe", "查看指定命名空间级资源的详情，已尽力过滤敏感信息。"),
         (Logs, "logs", "读取指定 Pod 日志。filter 在本地过滤，忽略大小写。输出可能包含敏感信息。"),
         (Events, "events", "列出目标命名空间的事件。"),

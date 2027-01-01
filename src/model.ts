@@ -9,6 +9,7 @@ export const environments = ['Local', 'Dev', 'Test', 'Staging', 'Production'] as
 export type Environment = typeof environments[number]
 export const pageKeys = ['home', 'history', 'mcp', 'tools', 'resources', 'snippets', 'ports', 'http', 'services', 'kube', 'ssh', 'privacy'] as const
 export type Page = typeof pageKeys[number] | 'settings'
+export const supportsProjectSidebar = (page: Page) => page !== 'ssh' && page !== 'kube' && page !== 'settings'
 const projectPages = ['history', 'resources', 'snippets', 'services'] as const
 export type ProjectPage = typeof projectPages[number]
 export const requiresProject = (page: Page): page is ProjectPage => projectPages.some(item => item === page)

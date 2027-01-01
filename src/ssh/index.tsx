@@ -2,11 +2,13 @@ import { memo, useState } from 'react'
 import { CircleStop, Clock3, Fingerprint, RefreshCw, Share2, TriangleAlert, Unplug } from 'lucide-react'
 import type { Project } from '../model'
 import { openMcp } from '../store'
-import ConnectForm, { Profiles, ServerPicker } from './ConnectForm'
+import ConnectForm, { Profiles } from './ConnectForm'
 import InventoryPanel from './InventoryPanel'
 import { endpoint } from './model'
 import { CopyButton } from './Rows'
+import ServerList from './ServerList'
 import { useSsh, type Ssh } from './useSsh'
+import '../connection-layout.css'
 import './ssh.css'
 
 type Props = { project?: Project; active: boolean }
@@ -78,20 +80,25 @@ function Messages({ ssh }: { ssh: Ssh }) {
 export function Panel({ project, active, ssh }: Props & { ssh: Ssh }) {
   const { phase, inventory } = ssh.session
   const online = phase === 'connected' || phase === 'checking'
-  return <section className="dy-ssh" data-testid="ssh-page" aria-label="SSH 工作区" hidden={!active}>
-    <div className={`ssh-wrap stack ${online ? 'ssh-online' : ''}`}>
-      <Header ssh={ssh} project={project} />
-      <ServerPicker ssh={ssh} />
-      {online ? <>
-        <Identity key={ssh.draft.id} ssh={ssh} />
-        <Messages ssh={ssh} />
-        {inventory ? <InventoryPanel key={ssh.draft.id} active={active} data={inventory} checkedAt={ssh.session.checkedAt} /> : phase === 'checking' &&
-          <p className="ssh-empty muted" role="status">正在检查 Java 进程和 Docker 容器…</p>}
-      </> : active && <div className="ssh-login stack">
-        <Profiles ssh={ssh} />
-        <Messages ssh={ssh} />
-        <ConnectForm ssh={ssh} />
-      </div>}
+  const hasServers = ssh.servers.length + ssh.temporary.length > 0
+  return <section className="dy-ssh connection-page" data-testid="ssh-page" aria-label="SSH 工作区" hidden={!active}>
+    <div className={`connection-layout${hasServers ? ' with-connections' : ''}`}>
+      {hasServers && <ServerList ssh={ssh} />}
+      <div className="ssh-content connection-content">
+        <div className={`ssh-wrap stack ${online ? 'ssh-online' : ''}`}>
+          <Header ssh={ssh} project={project} />
+          {online ? <>
+            <Identity key={ssh.draft.id} ssh={ssh} />
+            <Messages ssh={ssh} />
+            {inventory ? <InventoryPanel key={ssh.draft.id} active={active} data={inventory} checkedAt={ssh.session.checkedAt} /> : phase === 'checking' &&
+              <p className="ssh-empty muted" role="status">正在检查 Java 进程和 Docker 容器…</p>}
+          </> : active && <div className="ssh-login stack">
+            <Profiles ssh={ssh} />
+            <Messages ssh={ssh} />
+            <ConnectForm ssh={ssh} />
+          </div>}
+        </div>
+      </div>
     </div>
   </section>
 }

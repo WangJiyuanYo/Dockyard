@@ -45,7 +45,7 @@ async function compact(page, screenshot) {
   try {
     await page.setViewportSize({ width: 850, height: 590 })
     await screenshot(page, 'kube-compact')
-    const overflow = await page.locator('[data-testid="kube-page"], .dy-rail, .dy-titlebar').evaluateAll(
+    const overflow = await page.locator('[data-testid="kube-page"] .connection-content, .dy-rail, .dy-titlebar').evaluateAll(
       nodes => nodes.filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.className))
     assert.deepEqual(overflow, [], `小窗口 Kubernetes 布局溢出 ${overflow.join(', ')}`)
   } finally {

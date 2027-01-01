@@ -13,7 +13,7 @@ export async function verifySsh(page, { pid, screenshot, ipc }) {
     const original = page.viewportSize()
     await page.setViewportSize({ width: 850, height: 590 })
     await delay(220)
-    assert(await field('page').evaluate(element => element.scrollWidth <= element.clientWidth + 1))
+    assert(await field('page').locator('.ssh-content').evaluate(element => element.scrollWidth <= element.clientWidth + 1))
     await screenshot(page, name)
     await page.setViewportSize(original ?? { width: 1360, height: 870 })
   }

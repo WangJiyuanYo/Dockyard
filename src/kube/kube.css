@@ -1,4 +1,4 @@
-.dy-kube { height:100%; overflow:auto; container-type:inline-size }
+.dy-kube { container-type:inline-size }
 .kube-wrap { width:min(100%,1280px); height:100%; padding:24px clamp(16px,3cqi,36px) 18px; margin:auto }
 .kube-wrap>:not(.kube-panel),.kube-panel>:not(.kube-workspace) { flex:none }
 .kube-panel.stack { gap:inherit }
@@ -9,20 +9,8 @@
 .kube-env.danger { background:color-mix(in srgb,var(--danger) 10%,transparent) }
 .kube-state { font-size:12px; gap:6px }
 .kube-state::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; flex:none }
-.kube-connections { font-size:12px; flex-wrap:wrap; gap:6px 10px }
-.kube-tabs { gap:3px; overflow-x:auto; min-width:min(140px,100%) }
-.kube-tabs button { flex:0 1 auto; min-width:min(115px,100%); max-width:min(220px,100%); height:30px; color:var(--muted); padding:4px 8px }
-.kube-tabs button[aria-selected=true] { background:var(--soft); color:var(--accent) }
-.kube-tabs button:only-child { color:var(--text); background:none; padding-left:0 }
-.kube-tabs button:only-child .kube-dot { display:none }
-.kube-tabs button>span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.kube-tabs bdi { font:11px var(--mono) }
-.kube-dot { flex:none; width:6px; height:6px; border-radius:50%; background:currentColor }
-.kube-dot.muted { opacity:.5 }
-.kube-tab-actions { gap:3px; flex-wrap:wrap }
-.kube-tab-actions select { width:134px; text-overflow:ellipsis; height:30px; padding:4px 6px; margin-inline:4px }
-.kube-tab-actions .outline { height:30px; padding-inline:8px }
-.kube-tab-actions button.kube-remove:hover { color:var(--danger) }
+.kube-open-context { flex:none; padding:4px 12px 12px }
+.kube-open-context select { width:100%; min-width:0; text-overflow:ellipsis; height:31px; padding:4px 7px; font-size:12px }
 .kube-wrap:has(.kube-setup) { max-width:880px }
 .kube-setup { gap:14px; padding-top:16px; border-top:1px solid var(--border) }
 .kube-intro { flex-wrap:wrap; gap:4px 12px }
@@ -127,10 +115,6 @@
   .kube-help,.kube-command,.kube-tools,.kube-ran,.kube-output .kube-error,.kube-output pre { padding-inline:10px }
 }
 @container (max-width:550px) {
-  .kube-tabs { flex-basis:100% }
-  .kube-tab-actions { width:100% }
-  .kube-tab-actions select { flex:1; min-width:98px }
-  .kube-tab-actions .outline { margin-left:auto }
   .kube-scope { grid-template-columns:minmax(0,1fr) minmax(204px,1fr) }
   .kube-cluster { display:flex; align-items:center; gap:10px; grid-column:1/-1 }
   .kube-cluster>.row { width:auto; height:auto; margin-top:0 }

@@ -26,14 +26,14 @@ describe('MCP 共享范围', () => {
     const permission = { ...ssh, java: true, paths: false, docker: false }
     draft.ssh.set(ssh.session, permission)
     const java = prepareShare(draft, scope)
-    expect(java.count).toBe(2)
+    expect(java.count).toBe(3)
     expect(java.options).toStrictEqual({
       port: 18642, workspace: false, ports: false, tools: [], kube: [],
       ssh: { session: ssh.session, java: true, paths: false, docker: false },
     })
     permission.paths = true
     permission.docker = true
-    expect(prepareShare(draft, scope).count).toBe(3)
+    expect(prepareShare(draft, scope).count).toBe(4)
     permission.java = false
     expect(prepareShare(draft, scope).selected).toEqual([{ session: ssh.session, java: false, paths: false, docker: true }])
     permission.docker = false
@@ -95,13 +95,13 @@ describe('MCP 共享范围', () => {
     expect(toggleKube(removed, key, true)).toEqual(selected)
   })
 
-  it('K8s 仅传授权字段，默认仅有 get 和 targets，连接、上下文或命名空间失效时撤权', () => {
+  it('K8s 仅传授权字段，默认开放基础查询，连接、上下文或命名空间失效时撤权', () => {
     const draft = { ...initialDraft(current.project), workspace: false }
     draft.kube = toggleKube(draft.kube, kubeKey(kube), true)
     const { options, grants, count } = prepareShare(draft, current)
     expect(options?.kube).toStrictEqual([grant])
-    expect(kubeTools(grants)).toEqual(['dockyard_kube_get', 'dockyard_kube_targets'])
-    expect(count).toBe(2)
+    expect(kubeTools(grants)).toEqual(['dockyard_kube_get', 'dockyard_kube_targets', 'dockyard_kube_overview'])
+    expect(count).toBe(3)
     for (const targets of [[], [{ ...kube, session: 'new' }], [{ ...kube, context: 'prod' }], [{ ...kube, namespace: 'web' }]]) {
       expect(prepareShare(draft, { ...current, kube: targets }).options).toBeNull()
       expect(coversKube(targets, grants)).toBe(false)
@@ -116,8 +116,8 @@ describe('MCP 共享范围', () => {
     const draft = { ...initialDraft(current.project), workspace: false }
     for (const target of current.kube) draft.kube.set(kubeKey(target), { ...basic, [key]: true })
     const { count, grants } = prepareShare(draft, current)
-    expect(kubeTools(grants)).toEqual(['dockyard_kube_get', 'dockyard_kube_targets', ...names])
-    expect(count).toBe(2 + names.length)
+    expect(kubeTools(grants)).toEqual(['dockyard_kube_get', 'dockyard_kube_targets', 'dockyard_kube_overview', ...names])
+    expect(count).toBe(3 + names.length)
   })
 
   it('按连接顺序生成目标，权限分别保留，工具按并集计数', () => {
@@ -129,7 +129,7 @@ describe('MCP 共享范围', () => {
       { ...grant, diagnostics: true },
       { ...grant, session: other.session, label: other.label, clusterRead: true, changes: true },
     ])
-    expect(count).toBe(13)
+    expect(count).toBe(14)
     expect(coversKube([other, { ...kube, label: '改名' }], grants)).toBe(true)
     expect(coversKube([kube], grants)).toBe(false)
     expect(coversKube([kube], [grant])).toBe(true)
@@ -166,12 +166,12 @@ describe('MCP 共享范围', () => {
     expect(prepareShare(draft, { ...current, choices: [] }).options).toBeNull()
   })
 
-  it('24 个上游工具可以和四个内置工具一起共享', () => {
+  it('24 个上游工具可以和五个内置工具一起共享', () => {
     const choices = Array.from({ length: 24 }, (_, index) => ({ ...first, name: `lookup_${index}` }))
     const draft = { ...initialDraft(current.project), ports: true, tools: new Set(choices.map(choiceKey)) }
     draft.kube.set(kubeKey(kube), basic)
     expect(prepareShare(draft, { ...current, choices })).toMatchObject({
-      error: '', count: 28, options: { workspace: true, ports: true, kube: [grant], tools: choices },
+      error: '', count: 29, options: { workspace: true, ports: true, kube: [grant], tools: choices },
     })
   })
 

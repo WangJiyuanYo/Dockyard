@@ -2,7 +2,7 @@ mod projects;
 mod runtime;
 mod store;
 
-use super::{catalog, http, Host, Hub, Outcome};
+use super::{catalog, http, prepare, Host, Hub, Outcome};
 pub(super) use projects::{Access, Link};
 use projects::{Directory, Project};
 use runtime::{Registry, Status};
@@ -169,6 +169,66 @@ pub(crate) async fn agent_save(
     let mut registry = state.registry(&window).await?;
     registry.apply(id, Some(saved), Some(app)).await?;
     Ok(registry.find(id)?.status())
+}
+
+#[tauri::command]
+pub(crate) async fn agent_authorize(
+    window: WebviewWindow,
+    state: State<'_, Agents>,
+    id: Uuid,
+    scope: Uuid,
+    project: Uuid,
+    environment: String,
+    options: catalog::Options,
+) -> Outcome<()> {
+    let app = main_window(&window)?;
+    let _change = state.change()?;
+    if !options.agent_only() {
+        return Err("项目和端口权限请在 Agent 配置中管理".into());
+    }
+    let (access, heading) = {
+        let registry = state.registry(&window).await?;
+        let agent = registry.find(id)?;
+        (agent.access()?, agent.saved.heading())
+    };
+    let cancel = access.reserve(scope, project, &environment)?;
+    let result = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Err("授权范围已变化，请重新选择".into()),
+        result = async {
+            let tools = prepare(app, &options, &cancel).await?;
+            let details = catalog::linked_details(&tools)?.join("\n");
+            let message = format!("{heading}\n\n允许持有该令牌的客户端使用以下工具\n{details}\n\n切换项目或环境、断开连接时撤销。变更和上游调用仍需逐次确认。");
+            confirm(app, "Dockyard · 授权 Agent 工具", message).await?;
+            access.authorize(scope, tools)
+        } => result,
+    };
+    if result.is_err() {
+        access.revoke(scope);
+    } else {
+        let access = std::sync::Arc::downgrade(&access);
+        tokio::spawn(async move {
+            cancel.cancelled().await;
+            if let Some(access) = access.upgrade() {
+                access.revoke(scope);
+            }
+        });
+    }
+    result
+}
+
+#[tauri::command]
+pub(crate) async fn agent_revoke(
+    window: WebviewWindow,
+    state: State<'_, Agents>,
+    id: Uuid,
+    scope: Uuid,
+) -> Outcome<()> {
+    let registry = state.registry(&window).await?;
+    if let Ok(access) = registry.find(id).and_then(runtime::Instance::access) {
+        access.revoke(scope);
+    }
+    Ok(())
 }
 
 fn shared(app: &AppHandle) -> Outcome<Link> {

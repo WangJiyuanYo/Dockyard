@@ -7,7 +7,7 @@ mod service;
 mod ssh;
 
 use super::{Hub, Outcome};
-use catalog::{Options, Summary};
+use catalog::{Entry, Options, Summary};
 use serde::Serialize;
 use service::Gateway;
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
@@ -130,13 +130,17 @@ fn revoke_on_close(lifetime: CancellationToken, revoked: CancellationToken) {
     });
 }
 
-async fn start(app: &AppHandle, options: Options, cancel: CancellationToken) -> Outcome<Running> {
+async fn prepare(
+    app: &AppHandle,
+    options: &Options,
+    cancel: &CancellationToken,
+) -> Outcome<Vec<Entry>> {
     let hub = app.state::<Hub>();
     let tools = tokio::time::timeout(
         std::time::Duration::from_secs(30),
         catalog::prepare(
             &hub,
-            &options,
+            options,
             &app.state::<crate::kube::Kube>(),
             &app.state::<crate::ssh::Ssh>(),
         ),
@@ -172,8 +176,14 @@ async fn start(app: &AppHandle, options: Options, cancel: CancellationToken) -> 
             _ => {}
         }
     }
+    Ok(tools)
+}
+
+async fn start(app: &AppHandle, options: Options, cancel: CancellationToken) -> Outcome<Running> {
+    let tools = prepare(app, &options, &cancel).await?;
     let prompt = options.prompt(&tools)?;
-    hub.confirm(app, "Dockyard · 确认开启 MCP 共享", prompt)
+    app.state::<Hub>()
+        .confirm(app, "Dockyard · 确认开启 MCP 共享", prompt)
         .await?;
     let gateway = Gateway {
         agent: None,

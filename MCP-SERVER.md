@@ -22,20 +22,20 @@
 2. 填写名称和固定端口，选择 1 至 24 个项目。默认端口从 `18643` 起，允许 `1024` 至 `65535`，最多配置 16 个 Agent。本机端口查询需单独勾选，允许读取整台主机的端口归属。
 3. 保存时核对系统窗口中的项目、目录和权限。「随 Dockyard 启动」默认勾选，保存后立即监听。若端口已占用，先检查占用，释放后点击「启动」或编辑端口。启动失败不会随机切换地址。
 4. 选择「复制配置」或「复制令牌」，在本机可信客户端设置 `Authorization` 请求头。复制的配置包含明文令牌。请勿提交到仓库或发送给聊天模型。配置结构示例见 `examples/mcp/dockyard-agent.json`。
-5. 刷新客户端工具列表。`dockyard_projects` 返回授权列表 `structuredContent.projects`，每项仅含 `id`、`name`、`env`、`active`。使用返回的项目 ID 查询摘要。
+5. 刷新客户端工具列表。让 Agent 先调用 `dockyard_context`，一次查看已授权项目、端口权限、SSH 目标、Kubernetes 集群、HTTP 请求和上游工具。未授权的工具类别会省略。使用返回的项目 ID 查询 Git 摘要，使用返回的目标 ID 调用相应工具。
 
 ```jsonl
-{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"dockyard_projects","arguments":{}}}
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"dockyard_context","arguments":{}}}
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"dockyard_workspace","arguments":{"projectId":"<从上一步选择的项目 ID>"}}}
 ```
 
 `dockyard_workspace` 省略 `projectId` 时仅查询当前项目。当前项目未授权时返回错误。客户端不能传目录或读取源码、文件清单、工作备注、环境变量。移除项目后该项目不再可查，重新导入同一目录也需要重新授权。若勾选端口权限，可另外调用只读的 `dockyard_port`。
 
-### 临时接入和撤销
+### 工具授权和撤销
 
-在已授权的当前项目下按下一节步骤开启「对外共享」，再回到「常驻 Agent」点击「接入本次共享」。确认后，该 Agent 可使用本次共享中的 SSH、Kubernetes、HTTP 和上游工具。临时共享的项目摘要和端口权限不会叠加。客户端需刷新工具列表。上游调用、Kubernetes 变更、HTTP 写操作和生产环境 HTTP 请求仍需逐次确认。
+选中 Agent，点击「授权工具」，选择已连接的 SSH、Kubernetes、上游工具或当前环境的 HTTP 请求。在系统窗口确认一次即可沿用该 Agent 的端口和令牌。刷新客户端工具列表，并用 `dockyard_context` 获取本次授权的目标 ID。上游调用、Kubernetes 变更、HTTP 写操作和生产环境 HTTP 请求仍需逐次确认。
 
-「撤销接入」只断开这一名 Agent 的临时工具。停止临时共享、切换项目或环境、所选连接断开时，所有关联的临时工具一同撤销。常驻项目白名单不变。临时权限不会随工作台重启而恢复。
+授权仅对选中的 Agent 生效。点击「撤销授权」、切换项目或环境、断开所选连接、修改已选 HTTP 请求时撤销。临时工具权限随工作台退出失效。已开启「对外共享」时也可通过「接入本次共享」复用其范围，停止共享会撤销通过此方式接入的权限。`dockyard_projects` 和各类别的发现工具仍可单独调用，供已有客户端和脚本使用。
 
 | 操作 | 效果 |
 | --- | --- |
@@ -75,6 +75,7 @@
 | --- | --- | --- |
 | 勾选任一清单 | `dockyard_ssh_targets` | 仅返回本次临时目标和授权布尔值，不提供已保存服务器列表、连接账号、SSH 地址、主机指纹或凭据 |
 | Java 进程 | `dockyard_ssh_java` | 进程名称、PID、TCP 监听端口，以及匹配结果的去重端口数 `stats.distinctPorts` |
+| 服务概览 | `dockyard_ssh_inventory` | 一次查看同一目标已授权的 Java 和 Docker 分页清单。每类默认 10 条，传入 `limit` 可调整 |
 | 完整路径 | 扩展 `dockyard_ssh_java` | 增加 `path`、`cwd`、`executable`。关闭时字段省略，搜索不匹配路径 |
 | Docker 容器 | `dockyard_ssh_docker` | 容器 ID、名称、镜像、状态、端口映射、网络、Compose 项目和服务。统计中含 `running`、`composeServices` 和 `dockerVersion` |
 
@@ -128,7 +129,7 @@ Agent 只能传当前授权的请求编号。写操作、方法覆盖和生产�
 
 **仅向可信客户端共享。** 资源列表可能包含内部地址。日志和资源描述会尽力过滤常见凭据及敏感字段，仍可能残留密钥或业务数据。不要把敏感内容写入连接名称。工具不提供本机 kubeconfig 路径、`kubectl` 路径或内部 `session`，也不接受任意命令、文件路径、Context 或命名空间覆盖参数。
 
-## 11 个 Kubernetes 工具调用示例
+## Kubernetes 工具调用示例
 
 示例中的每行请求都是独立的 JSON-RPC `tools/call` 调用。请用本次返回的目标 ID 和实际资源名替换示例值。最后两项会改变集群状态。
 
@@ -182,6 +183,8 @@ Agent 只能传当前授权的请求编号。写操作、方法覆盖和生产�
 ### 2. 查询资源列表
 
 `dockyard_kube_get` 必填 `resource`，基础权限允许 `pods`、`deployments`、`services`。开启该目标的诊断权限后，额外允许 `statefulsets`、`daemonsets`、`replicasets`、`jobs`、`ingresses`、`events`。
+
+`dockyard_kube_overview` 只需目标 ID，一次列出该命名空间的 Pod、Deployment 和 Service。单目标可省略 `target`。
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"dockyard_kube_get","arguments":{"target":"k1","resource":"pods"}}}

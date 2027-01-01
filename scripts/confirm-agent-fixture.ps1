@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$ApplicationId,
-    [Parameter(Mandatory)][ValidateSet('save', 'rotate', 'remove', 'link')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('save', 'rotate', 'remove', 'link', 'grant-save')][string]$Action,
     [Parameter(Mandatory)][ValidateRange(1024, 65535)][int]$Port,
     [Parameter(Mandatory)][guid]$Marker,
     [ValidateRange(0, 65535)][int]$Upstream = 0
@@ -14,6 +14,7 @@ $title = switch ($Action) {
     'rotate' { 'Dockyard · 重置 Agent 令牌' }
     'remove' { 'Dockyard · 删除常驻 Agent' }
     'link'   { 'Dockyard · 临时接入共享工具' }
+    'grant-save' { 'Dockyard · 授权 Agent 工具' }
 }
 function Get-QaApplication {
     $application = Get-CimInstance Win32_Process -Filter "ProcessId=$ApplicationId"
@@ -43,7 +44,7 @@ for ($attempt = 0; $attempt -lt 48; $attempt++) {
             $addresses.Count -ne 1 -or $addresses[0] -cne "仅本机  127.0.0.1:$Port") {
             throw 'Unexpected QA agent name or loopback address'
         }
-        if ($Action -eq 'link') {
+        if ($Action -in @('link', 'grant-save')) {
             $grants = @($lines | Where-Object { $_ -cmatch '^(逐次确认|SSH|Kubernetes)  ' })
             if ($Upstream -lt 1024 -or $grants.Count -ne 1 -or $grants[0] -cne "逐次确认  echo · http://127.0.0.1:$Upstream/mcp") {
                 throw 'Unexpected QA shared tool or destination'

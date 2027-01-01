@@ -196,7 +196,7 @@ function Workspace(props: McpProps) {
       })}
     </nav>
     {section === 'agents' ? <Agents {...agents} sharedTools={sharing.published?.tools} sharingBusy={sharing.busy}
-      openShare={() => setSection('share')} /> : section === 'share' ? <Share {...sharing} openServices={() => setSection('services')} /> : section === 'services' ? <>
+       authorization={{ ...sharing, openServices: () => setSection('services') }} /> : section === 'share' ? <Share {...sharing} openServices={() => setSection('services')} /> : section === 'services' ? <>
       {!data.servers.length ? <section className="mh-start stack">
         <h2>连接第一个 MCP 服务</h2><p className="muted">选择服务的运行方式。连接前会显示系统授权窗口。</p>
         <button className="mh-option" onClick={() => add('stdio')}><Terminal /><span className="grow"><strong>本地程序 · stdio</strong>

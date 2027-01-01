@@ -91,7 +91,7 @@ export async function verifySharedKube(page, { pid, ipc, podName, context, names
   await setup(page, false, false, true)
   const legacy = context === 'dockyard-qa-120'
   const { token, list, call, stopped } = await start(page, pid, legacy ? 'kube120' : 'kube')
-  assert.deepEqual(list, ['dockyard_kube_get', 'dockyard_kube_targets'])
+  assert.deepEqual(list, ['dockyard_kube_get', 'dockyard_kube_targets', 'dockyard_kube_overview'])
   const { result } = await call(list[0], { resource: 'pods' })
   assert.equal(result.structuredContent.context, context)
   assert.equal(result.structuredContent.namespace, namespace)
@@ -170,7 +170,7 @@ export async function verifySharing(page, { pid, step, ipc, screenshot, cancel, 
           await first.stopped()
         },
       })
-      assert.equal(forwarded, 2)
+      assert.equal(forwarded, 3)
       await setup(page, false, true, false)
       const second = await start(page, pid, 'ports')
       assert(second.token !== first.token)

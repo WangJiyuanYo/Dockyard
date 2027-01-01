@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { capture, filePosition, gitDifferences, initial, newProject, parseVariables, pathKey } from './model'
+import { capture, filePosition, gitDifferences, initial, newProject, parseVariables, pathKey, supportsProjectSidebar } from './model'
 import { suggestions } from './suggestions'
 import { responseData, tableRows } from './mcp/Structured'
 
 const git = { branch: 'main', commit: 'abcdef0123456789', changes: [' M src/main.rs', '?? config'], recent: [], remote: '' }
 const project = newProject({ name: '开发坞', path: 'D:\\codes\\Dockyard', stack: ['Rust'], git, scripts: [] })
+
+it('设置和连接页面隐藏项目栏，工作台保留项目栏', () => {
+  expect(supportsProjectSidebar('settings')).toBe(false)
+  expect(supportsProjectSidebar('ssh')).toBe(false)
+  expect(supportsProjectSidebar('kube')).toBe(false)
+  expect(supportsProjectSidebar('home')).toBe(true)
+})
 
 describe('项目现场', () => {
   it('只返回可核对的构建命令与合法脚本名称', () => {

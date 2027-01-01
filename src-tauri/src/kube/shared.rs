@@ -98,6 +98,7 @@ fn production(value: &str) -> bool {
 
 pub(crate) enum Request<'a> {
     Get(&'a str),
+    Overview,
     Describe(&'a str, &'a str),
     Logs {
         pod: &'a str,
@@ -122,6 +123,14 @@ impl Request<'_> {
         let input = match self {
             Self::Get(kind) if BASIC.contains(kind) => return Command::shared(kind),
             Self::Get(kind) if EXTENDED.contains(kind) => format!("get {kind} -o wide"),
+            Self::Overview => {
+                return Ok(Command {
+                    args: ["get", "pods,deployments,services", "-o", "wide"]
+                        .map(str::to_owned)
+                        .into(),
+                    change: None,
+                })
+            }
             Self::Describe(kind, name) if supported(kind) && command::name(name) => {
                 format!("describe {kind} {name}")
             }

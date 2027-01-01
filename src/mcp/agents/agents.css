@@ -67,6 +67,9 @@
 .agent-details > section { border-top: 1px solid var(--border); padding-top: var(--agent-gap); }
 .agent-details > section > small { display: block; margin-top: 2px; }
 .agent-details .agent-actions { gap: 4px; }
+.agent-grant-setup.mh-share { overflow: visible; margin-top: 12px; }
+.agent-grant-setup.mh-share .share-content { padding: 0; }
+.agent-grant-setup.mh-share .share-columns { grid-template-columns: minmax(0, 1fr); }
 .agent-actions :is(h2,h3) { min-width: 85px; }
 .agent-client > code { display: block; margin-bottom: 6px; }
 .agent-tags { gap: 5px; margin-top: 6px; max-height: 128px; overflow: auto; }

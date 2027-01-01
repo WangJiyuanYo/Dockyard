@@ -143,6 +143,12 @@ mod tests {
 }
 
 impl Route {
+    pub(super) fn catalog(&self) -> Option<Value> {
+        self.list.then(|| json!(self.targets.iter().map(|item| json!({
+            "target": item.id, "method": item.grant.method, "name": item.grant.name, "includeBody": item.grant.include_body,
+        })).collect::<Vec<_>>()))
+    }
+
     pub(super) fn check_scope(&self, app: &AppHandle) -> Outcome<()> {
         let directory = app.state::<super::agents::Agents>();
         if !self.targets.iter().all(|item| {
@@ -202,13 +208,10 @@ impl Route {
         app: Option<&AppHandle>,
         args: &Map<String, Value>,
     ) -> Outcome<Value> {
-        if self.list {
+        if let Some(requests) = self.catalog() {
             if !args.is_empty() {
                 return Err(INVALID.into());
             }
-            let requests: Vec<_> = self.targets.iter().map(|item| json!({
-                "target": item.id, "method": item.grant.method, "name": item.grant.name, "includeBody": item.grant.include_body,
-            })).collect();
             return Ok(json!({"requests": requests}));
         }
         let target = self.target(args)?;

@@ -57,6 +57,7 @@ pub(crate) struct Options {
 pub(super) enum Source {
     Workspace,
     Projects,
+    Context,
     Project,
     Port,
     Kubernetes(kubernetes::Route),
@@ -123,6 +124,10 @@ pub(super) fn linked_details(entries: &[Entry]) -> Outcome<Vec<String>> {
 }
 
 impl Options {
+    pub(super) fn agent_only(&self) -> bool {
+        self.port == 0 && self.workspace.is_none() && !self.ports
+    }
+
     pub(super) fn prompt(&self, entries: &[Entry]) -> Outcome<String> {
         let mut details = Vec::new();
         if let Some(summary) = &self.workspace {

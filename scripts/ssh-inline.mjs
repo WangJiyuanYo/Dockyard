@@ -102,9 +102,9 @@ export async function verifySshInline(page, { pid, screenshot, ipc }) {
     for (const value of [encrypted.split('\n')[1], test.phrase, test.marker, 'keyContent', 'PRIVATE KEY']) {
       assert(!saved.includes(value), 'Unexpected SSH credential in workspace')
     }
-    const profile = await field('server').inputValue()
+    const profile = await field('server').and(page.locator('[aria-current=true]')).getAttribute('value')
     await field('add').click()
-    await field('server').selectOption(profile)
+    await field('server').and(page.locator(`[value="${profile}"]`)).click()
     assert.equal(await field('auth').inputValue(), 'inline')
     await cleared()
     await sign(encrypted, test.phrase, 'inline-cancel')

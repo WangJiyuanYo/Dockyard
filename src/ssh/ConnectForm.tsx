@@ -1,34 +1,8 @@
 import { useRef, useState, type RefObject } from 'react'
-import { Check, Eraser, Eye, EyeOff, Fingerprint, FolderOpen, LockKeyhole, Plug, Plus, Save, Server, ShieldCheck, Trash2 } from 'lucide-react'
+import { Check, Eraser, Eye, EyeOff, Fingerprint, FolderOpen, LockKeyhole, Plug, Save, Server, ShieldCheck } from 'lucide-react'
 import { desktop } from '../bridge'
 import { passwordAuth, savedCredential } from './model'
 import type { Ssh } from './useSsh'
-
-const phaseLabel = { idle: '未连接', connecting: '连接中', checking: '检查中', connected: '已连接', closing: '断开中' }
-
-export function ServerPicker({ ssh }: { ssh: Ssh }) {
-  const { draft, servers, temporary, phases, task, select, remove } = ssh
-  const profiles = [...servers, ...temporary]
-  if (!profiles.length) return null
-  const count = Object.values(phases).filter(phase => phase === 'connected' || phase === 'checking').length
-  return <div className="ssh-switcher row" aria-label="服务器连接">
-    <label className="grow row"><Server size={16} />
-      <select className="grow" data-testid="ssh-server" aria-label="切换服务器" value={draft.id}
-        disabled={!!task} onChange={event => select(event.target.value)}>
-        {!draft.id && <option value="">新服务器</option>}
-        {profiles.map(item => {
-          const phase = Object.hasOwn(phases, item.id) ? phases[item.id] ?? 'idle' : 'idle'
-          return <option key={item.id} value={item.id}>{item.name} · {phaseLabel[phase]}{temporary.includes(item) ? ' · 临时' : ''}</option>
-        })}
-      </select>
-    </label>
-    <span className={`ssh-count ${count ? 'accent' : 'muted'}`} data-testid="ssh-count">{count} 台在线</span>
-    <button type="button" className="outline" data-testid="ssh-add" disabled={!!task || !draft.id}
-      onClick={() => select('')}><Plus size={14} />新增服务器</button>
-    <button type="button" className="icon ssh-remove" data-testid="ssh-delete" aria-label="删除配置" title="删除配置"
-      disabled={!!task || !draft.id} onClick={() => void remove()}><Trash2 /></button>
-  </div>
-}
 
 export function Profiles({ ssh }: { ssh: Ssh }) {
   const { draft, servers, locked, edit, save } = ssh
